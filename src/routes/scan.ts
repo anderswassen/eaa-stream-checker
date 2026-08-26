@@ -6,14 +6,63 @@ import { analyzePage } from "../services/analyzer.js";
 import { prepareStreamingAnalysis } from "../services/streaming/index.js";
 import { createScanEmitter, getScanEmitter, emitScanProgress } from "../scan-events.js";
 import { computeClauseScore } from "../utils/score.js";
+import { assertUrlAllowed, SsrfError } from "../utils/ssrf.js";
+import {
+  checkRateLimit,
+  acquireScanSlot,
+  releaseScanSlot,
+} from "../utils/rate-limit.js";
+
+/** Apply rate limiting + SSRF validation shared by /scan and /scan/sync. */
+async function guardScanRequest(
+  request: { ip: string; body: { url?: string } },
+  reply: { status: (code: number) => { send: (body: unknown) => unknown }; header: (k: string, v: string | number) => unknown }
+): Promise<{ ok: true; url: string } | { ok: false }> {
+  const { url } = request.body;
+
+  if (!url || typeof url !== "string") {
+    reply.status(400).send({ error: "url is required" });
+    return { ok: false };
+  }
+
+  const rate = checkRateLimit(request.ip);
+  reply.header("X-RateLimit-Limit", rate.limit);
+  reply.header("X-RateLimit-Remaining", rate.remaining);
+  if (!rate.allowed) {
+    reply.header("Retry-After", rate.retryAfterSeconds);
+    reply.status(429).send({
+      error: "Too many scan requests — please slow down",
+      retryAfter: rate.retryAfterSeconds,
+    });
+    return { ok: false };
+  }
+
+  try {
+    const validated = await assertUrlAllowed(url);
+    return { ok: true, url: validated.href };
+  } catch (err) {
+    if (err instanceof SsrfError) {
+      reply.status(400).send({ error: err.message });
+      return { ok: false };
+    }
+    reply.status(400).send({ error: "Invalid or disallowed URL" });
+    return { ok: false };
+  }
+}
 
 export async function scanRoutes(app: FastifyInstance, store: AuditStore) {
   // POST /scan — start an async scan
   app.post<{ Body: AuditRequest }>("/scan", async (request, reply) => {
-    const { url, tags, waitForSelector, timeout, deepScan, maxPages } = request.body;
+    const { tags, waitForSelector, timeout, deepScan, maxPages } = request.body;
 
-    if (!url) {
-      return reply.status(400).send({ error: "url is required" });
+    const guard = await guardScanRequest(request, reply);
+    if (!guard.ok) return reply;
+    const url = guard.url;
+
+    if (!acquireScanSlot()) {
+      return reply.status(429).send({
+        error: "Server is at capacity — too many scans in progress. Try again shortly.",
+      });
     }
 
     const id = uuidv4();
@@ -33,16 +82,24 @@ export async function scanRoutes(app: FastifyInstance, store: AuditStore) {
     createScanEmitter(id);
     reply.status(202).send({ id, status: "pending", url });
 
-    // Run the scan asynchronously
-    runScan(store, id, url, { tags, waitForSelector, timeout, deepScan, maxPages });
+    // Run the scan asynchronously, releasing the concurrency slot when done.
+    runScan(store, id, url, { tags, waitForSelector, timeout, deepScan, maxPages }).finally(
+      releaseScanSlot
+    );
   });
 
   // POST /scan/sync — run a scan synchronously and return the result
   app.post<{ Body: AuditRequest }>("/scan/sync", async (request, reply) => {
-    const { url, tags, waitForSelector, timeout } = request.body;
+    const { tags, waitForSelector, timeout } = request.body;
 
-    if (!url) {
-      return reply.status(400).send({ error: "url is required" });
+    const guard = await guardScanRequest(request, reply);
+    if (!guard.ok) return reply;
+    const url = guard.url;
+
+    if (!acquireScanSlot()) {
+      return reply.status(429).send({
+        error: "Server is at capacity — too many scans in progress. Try again shortly.",
+      });
     }
 
     const id = uuidv4();
@@ -59,7 +116,11 @@ export async function scanRoutes(app: FastifyInstance, store: AuditStore) {
 
     store.set(id, audit);
 
-    await runScan(store, id, url, { tags, waitForSelector, timeout });
+    try {
+      await runScan(store, id, url, { tags, waitForSelector, timeout });
+    } finally {
+      releaseScanSlot();
+    }
     return store.get(id);
   });
 

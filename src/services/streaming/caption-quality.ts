@@ -1,4 +1,5 @@
 import type { Page } from 'playwright-core';
+import { assertUrlAllowed } from '../../utils/ssrf.js';
 
 // --- Types ---
 
@@ -389,13 +390,19 @@ async function downloadCaptionFile(
   url: string
 ): Promise<string | null> {
   try {
+    // SSRF guard: never let a manifest point the fetch at an internal host.
+    await assertUrlAllowed(url);
+  } catch {
+    return null;
+  }
+  try {
     const content = await page.evaluate(async (captionUrl: string) => {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 5000);
       try {
         const response = await fetch(captionUrl, {
           signal: controller.signal,
-          credentials: 'include',
+          credentials: 'same-origin',
         });
         clearTimeout(timeoutId);
         if (!response.ok) return null;

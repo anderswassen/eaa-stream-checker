@@ -2,6 +2,7 @@ import { chromium, type Browser, type Page, type BrowserContext } from "playwrig
 import { existsSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { resolve } from "node:path";
+import { assertUrlAllowed } from "../utils/ssrf.js";
 
 let browser: Browser | null = null;
 
@@ -149,6 +150,10 @@ export async function crawlPage(
   options: CrawlOptions = {}
 ): Promise<CrawlResult> {
   const timeout = Math.min(options.timeout ?? 45000, 120000);
+
+  // Defense in depth: validate the seed URL even if the caller already did.
+  await assertUrlAllowed(url);
+
   const instance = await getBrowser();
 
   const context = await instance.newContext({
@@ -156,6 +161,21 @@ export async function crawlPage(
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
     viewport: { width: 1920, height: 1080 },
     locale: "en-US",
+  });
+
+  // Block SSRF via redirects/sub-navigations: re-validate every top-level and
+  // frame navigation target; abort anything resolving to a private/reserved host.
+  await context.route("**/*", async (route) => {
+    const req = route.request();
+    if (!req.isNavigationRequest()) {
+      return route.continue();
+    }
+    try {
+      await assertUrlAllowed(req.url());
+      return route.continue();
+    } catch {
+      return route.abort("blockedbyclient");
+    }
   });
 
   const page = await context.newPage();

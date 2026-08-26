@@ -17,10 +17,13 @@ import { closeBrowser } from "./services/crawler.js";
 const HOST = process.env.HOST ?? "0.0.0.0";
 const PORT = parseInt(process.env.PORT ?? "8080", 10);
 const GIT_SHA = process.env.GIT_SHA ?? "dev";
-const APP_VERSION = "0.9.5";
+const APP_VERSION = "0.9.6";
 const DATABASE_URL = process.env.DATABASE_URL;
 
 const app = Fastify({
+  // Behind the OSaaS proxy, honour X-Forwarded-For so per-client rate limiting
+  // keys on the real client IP rather than the proxy's.
+  trustProxy: true,
   logger: {
     level: "info",
     ...(process.env.NODE_ENV !== "production" && {
