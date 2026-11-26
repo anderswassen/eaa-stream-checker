@@ -1,273 +1,145 @@
 import type { FastifyInstance } from "fastify";
-import type { AuditStore, AuditViolation } from "../types/audit.js";
+import type { AuditResult, AuditStore } from "../types/audit.js";
 import { isPersistedStore } from "../store/index.js";
-import { getAllClause9Mappings } from "../mappings/en301549.js";
-import type { StreamingFinding } from "../services/streaming/types.js";
+import { DEFAULT_FRAMEWORK } from "../frameworks/index.js";
+import { auditScore, buildScanReport, clauseStatusMap, type ClauseStatus } from "../report/build.js";
+
+async function loadAudit(store: AuditStore, id: string): Promise<AuditResult | undefined> {
+  return store.get(id) ?? (store.getAsync ? await store.getAsync(id) : undefined);
+}
+
+interface Previous {
+  /** The completed scan of the same URL and framework immediately before the viewed one */
+  audit: AuditResult | null;
+  /** Completed scans of that URL and framework up to and including the viewed one */
+  scanCount: number;
+}
 
 /**
- * Frontend-aligned report format.
- * Matches frontend/src/types/report.ts exactly.
+ * Find the scan to compare a report with: same URL, same framework, completed,
+ * and the latest one BEFORE the viewed scan (not simply the newest scan).
  */
-interface Finding {
-  description: string;
-  evidence?: string;
-  screenshot?: string;
-  pageUrl?: string;
-  severity: "critical" | "major" | "minor";
-}
+async function findPrevious(store: AuditStore, audit: AuditResult): Promise<Previous> {
+  const framework = audit.framework ?? DEFAULT_FRAMEWORK;
 
-interface Clause {
-  clauseId: string;
-  title: string;
-  category: "video" | "web_content";
-  status: "pass" | "fail" | "needs_review" | "not_applicable";
-  findings: Finding[];
-  recommendation?: string;
-  helpText?: string;
-  wcagMapping?: string;
-  wcag22Only?: boolean;
-}
-
-interface PageScanned {
-  url: string;
-  title: string;
-  violationCount: number;
-}
-
-interface FrontendScanReport {
-  id: string;
-  url: string;
-  scannedAt: string;
-  status: "completed" | "in_progress" | "failed";
-  deepScan?: boolean;
-  pagesScanned?: PageScanned[];
-  warnings?: string[];
-  summary: {
-    totalChecks: number;
-    passed: number;
-    failed: number;
-    needsReview: number;
-    overallStatus: "compliant" | "non_compliant" | "partially_compliant";
-  };
-  clauses: Clause[];
-}
-
-function mapImpactToSeverity(
-  impact: AuditViolation["impact"]
-): Finding["severity"] {
-  switch (impact) {
-    case "critical":
-    case "serious":
-      return "critical";
-    case "moderate":
-      return "major";
-    default:
-      return "minor";
+  if (isPersistedStore(store)) {
+    const { previous, countUpTo } = await store.pg.getPrevious(audit.url, framework, audit.timestamp);
+    const prevAudit = previous ? await store.pg.get(previous.id) : undefined;
+    return { audit: prevAudit && prevAudit.status === "completed" ? prevAudit : null, scanCount: countUpTo };
   }
+
+  const viewedAt = Date.parse(audit.timestamp);
+  const earlier = Array.from(store.values())
+    .filter(
+      (a) =>
+        a.id !== audit.id &&
+        a.url === audit.url &&
+        a.status === "completed" &&
+        (a.framework ?? DEFAULT_FRAMEWORK) === framework &&
+        Date.parse(a.timestamp) < viewedAt
+    )
+    .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+  return { audit: earlier[0] ?? null, scanCount: earlier.length + 1 };
 }
+
+const PROBLEM: ClauseStatus[] = ["fail", "needs_review"];
 
 export async function reportRoutes(app: FastifyInstance, store: AuditStore) {
-  app.get<{ Params: { id: string } }>("/report/:id", async (request, reply) => {
-    // Use async get for PersistentStore (can fetch from PG if not in cache)
-    const audit = isPersistedStore(store)
-      ? await store.getAsync(request.params.id)
-      : store.get(request.params.id);
+  /** Loads a completed audit or answers 404/409. */
+  async function completedAudit(id: string, reply: { status: (code: number) => { send: (body: unknown) => unknown } }) {
+    const audit = await loadAudit(store, id);
     if (!audit) {
-      return reply.status(404).send({ error: "Scan not found" });
+      reply.status(404).send({ error: "Scan not found" });
+      return null;
     }
-
     if (audit.status !== "completed") {
-      return reply.status(409).send({
-        error: "Scan not yet completed",
-        status: audit.status,
-      });
+      reply.status(409).send(
+        audit.status === "failed"
+          ? { error: audit.error ?? "Scan failed", status: "failed" }
+          : { error: "Scan not yet completed", status: "in_progress" }
+      );
+      return null;
     }
+    return audit;
+  }
 
-    // Build Clause 9 (web content) clauses from axe-core violations
-    const clause9Mappings = getAllClause9Mappings();
-    const clauseViolations = new Map<string, AuditViolation[]>();
-    for (const v of audit.violations) {
-      for (const clauseId of v.en301549Clauses) {
-        const list = clauseViolations.get(clauseId) ?? [];
-        list.push(v);
-        clauseViolations.set(clauseId, list);
-      }
-    }
-
-    const webClauses: Clause[] = Object.values(clause9Mappings).map(
-      (clause) => {
-        const violations = clauseViolations.get(clause.id) ?? [];
-        const findings: Finding[] = violations.map((v) => {
-          // Use first node's screenshot if available
-          const firstScreenshot = v.nodes.find((n) => n.screenshot)?.screenshot;
-          const firstPageUrl = v.nodes.find((n) => n.pageUrl)?.pageUrl;
-          return {
-            description: v.description,
-            evidence: v.nodes.map((n) => n.html).join("\n"),
-            screenshot: firstScreenshot,
-            pageUrl: firstPageUrl,
-            severity: mapImpactToSeverity(v.impact),
-          };
-        });
-
-        return {
-          clauseId: clause.id,
-          title: clause.title,
-          category: "web_content" as const,
-          status: violations.length > 0 ? ("fail" as const) : ("pass" as const),
-          findings,
-          helpText: clause.helpText,
-          ...(clause.wcagMapping && { wcagMapping: clause.wcagMapping }),
-          ...(clause.wcag22Only && { wcag22Only: true }),
-        };
-      }
-    );
-
-    // Build Clause 7 (video/streaming) clauses from streaming analysis
-    const videoClauses: Clause[] = [];
-    if (audit.streaming) {
-      for (const finding of audit.streaming.findings) {
-        // Group by clauseId (there's one finding per clause from the mapper)
-        videoClauses.push({
-          clauseId: finding.clauseId,
-          title: finding.clauseTitle,
-          category: "video",
-          status: finding.status,
-          findings: [
-            {
-              description: finding.description,
-              evidence: finding.evidence,
-              severity: finding.severity,
-            },
-          ],
-          helpText: finding.helpText,
-        });
-      }
-    }
-
-    const allClauses = [...videoClauses, ...webClauses];
-    const passed = allClauses.filter((c) => c.status === "pass").length;
-    const failed = allClauses.filter((c) => c.status === "fail").length;
-    const needsReview = allClauses.filter(
-      (c) => c.status === "needs_review"
-    ).length;
-
-    let overallStatus: FrontendScanReport["summary"]["overallStatus"];
-    if (failed === 0 && needsReview === 0) {
-      overallStatus = "compliant";
-    } else if (failed > 0) {
-      overallStatus = "non_compliant";
-    } else {
-      overallStatus = "partially_compliant";
-    }
-
-    const report: FrontendScanReport = {
-      id: audit.id,
-      url: audit.url,
-      scannedAt: audit.timestamp,
-      status: "completed",
-      deepScan: audit.deepScan,
-      pagesScanned: audit.pagesScanned?.map((p) => ({
-        url: p.url,
-        title: p.title,
-        violationCount: p.violationCount,
-      })),
-      ...(audit.warnings && audit.warnings.length > 0 && { warnings: audit.warnings }),
-      summary: {
-        totalChecks: allClauses.length,
-        passed,
-        failed,
-        needsReview,
-        overallStatus,
-      },
-      clauses: allClauses,
-    };
-
-    return report;
+  // GET /report/:id: the report, as ScanReport in frontend/src/types/report.ts
+  app.get<{ Params: { id: string } }>("/report/:id", async (request, reply) => {
+    const audit = await completedAudit(request.params.id, reply);
+    if (!audit) return reply;
+    return buildScanReport(audit);
   });
 
-  // Comparison with previous scan
+  // GET /report/:id/trend: this scan's pass rate against the scan before it
+  app.get<{ Params: { id: string } }>("/report/:id/trend", async (request, reply) => {
+    const audit = await completedAudit(request.params.id, reply);
+    if (!audit) return reply;
+
+    const previous = await findPrevious(store, audit);
+    const latestScore = auditScore(audit);
+    // Recomputed from the stored audit with today's rules, so both numbers
+    // are measured the same way even if the older scan predates this version.
+    const previousScore = previous.audit ? auditScore(previous.audit) : null;
+
+    let trend: "improving" | "declining" | "stable" | "insufficient_data";
+    if (!previous.audit || latestScore === null || previousScore === null) trend = "insufficient_data";
+    else if (latestScore > previousScore) trend = "improving";
+    else if (latestScore < previousScore) trend = "declining";
+    else trend = "stable";
+
+    return {
+      latestScore,
+      previousScore,
+      trend,
+      scanCount: previous.scanCount,
+      previousScanDate: previous.audit?.timestamp ?? null,
+    };
+  });
+
+  // GET /report/:id/comparison: what changed since the scan before this one
   app.get<{ Params: { id: string } }>("/report/:id/comparison", async (request, reply) => {
-    if (!isPersistedStore(store)) {
-      return reply.status(404).send({ error: "Comparison requires database" });
-    }
+    const audit = await completedAudit(request.params.id, reply);
+    if (!audit) return reply;
 
-    // Get current scan's audit to find the URL
-    const audit = await store.getAsync(request.params.id);
-    if (!audit || audit.status !== "completed") {
-      return reply.status(404).send({ error: "Scan not found or not completed" });
-    }
-
-    // Find the previous completed scan for the same URL
-    const history = await store.pg.getHistory(audit.url, 2);
-    const previousScan = history.find((s) => s.id !== request.params.id);
-    if (!previousScan) {
+    const previous = await findPrevious(store, audit);
+    if (!previous.audit) {
       return { hasPrevious: false, changes: [] };
     }
 
-    // Get the previous scan's audit result and build its clauses
-    const prevAudit = await store.pg.get(previousScan.id);
-    if (!prevAudit || prevAudit.status !== "completed") {
-      return { hasPrevious: false, changes: [] };
-    }
+    const currentMap = clauseStatusMap(audit);
+    const previousMap = clauseStatusMap(previous.audit);
 
-    // Build clause status maps for both scans
-    function buildClauseMap(a: typeof audit): Map<string, string> {
-      const map = new Map<string, string>();
-      const clause9Mappings = getAllClause9Mappings();
-
-      // Web clauses
-      const clauseViolations = new Map<string, boolean>();
-      for (const v of a!.violations) {
-        for (const cid of v.en301549Clauses) {
-          clauseViolations.set(cid, true);
-        }
-      }
-      for (const clause of Object.values(clause9Mappings)) {
-        map.set(clause.id, clauseViolations.has(clause.id) ? "fail" : "pass");
-      }
-
-      // Video clauses
-      if (a!.streaming) {
-        for (const f of a!.streaming.findings) {
-          map.set(f.clauseId, f.status);
-        }
-      }
-      return map;
-    }
-
-    const currentMap = buildClauseMap(audit);
-    const previousMap = buildClauseMap(prevAudit);
-
-    type ChangeType = "regression" | "fixed" | "new_issue" | "unchanged";
+    type ChangeType = "regression" | "fixed" | "new_issue";
     const changes: Array<{
       clauseId: string;
-      previousStatus: string | null;
-      currentStatus: string;
+      previousStatus: ClauseStatus | null;
+      currentStatus: ClauseStatus;
       change: ChangeType;
     }> = [];
 
     for (const [clauseId, currentStatus] of currentMap) {
-      const prevStatus = previousMap.get(clauseId) ?? null;
-      let change: ChangeType = "unchanged";
+      const previousStatus = previousMap.get(clauseId) ?? null;
+      let change: ChangeType | null = null;
 
-      if (prevStatus === "pass" && (currentStatus === "fail" || currentStatus === "needs_review")) {
+      if (previousStatus === "pass" && PROBLEM.includes(currentStatus)) {
         change = "regression";
-      } else if ((prevStatus === "fail" || prevStatus === "needs_review") && currentStatus === "pass") {
+      } else if (previousStatus !== null && PROBLEM.includes(previousStatus) && currentStatus === "pass") {
         change = "fixed";
-      } else if (!prevStatus && currentStatus === "fail") {
+      } else if (
+        currentStatus === "fail" &&
+        (previousStatus === null || previousStatus === "not_tested" || previousStatus === "not_applicable")
+      ) {
         change = "new_issue";
       }
 
-      if (change !== "unchanged") {
-        changes.push({ clauseId, previousStatus: prevStatus, currentStatus, change });
-      }
+      if (change) changes.push({ clauseId, previousStatus, currentStatus, change });
     }
 
+    // The id of the earlier scan is deliberately not returned: scan ids are
+    // the only thing protecting a report, and history is owner-only.
     return {
       hasPrevious: true,
-      previousScanId: previousScan.id,
-      previousScanDate: previousScan.scannedAt,
+      previousScanDate: previous.audit.timestamp,
       changes,
     };
   });

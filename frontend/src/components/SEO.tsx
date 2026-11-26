@@ -1,6 +1,7 @@
 import { Helmet } from 'react-helmet-async';
 
 const BASE_URL = 'https://www.eaachecker.net';
+const HOME_TITLE = 'EAA Checker: accessibility screening for streaming sites (EN 301 549, WCAG)';
 
 interface SEOProps {
   title: string;
@@ -12,9 +13,7 @@ interface SEOProps {
 
 export function SEO({ title, description, path, noindex, article }: SEOProps) {
   const url = `${BASE_URL}${path}`;
-  const fullTitle = path === '/'
-    ? 'EAA Compliance Checker — European Accessibility Act & EN 301 549 Scanner'
-    : `${title} | EAA Checker`;
+  const fullTitle = path === '/' ? HOME_TITLE : `${title} | EAA Checker`;
 
   return (
     <Helmet>

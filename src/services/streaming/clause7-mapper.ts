@@ -107,7 +107,7 @@ const CLAUSE_7_CHECKS: Clause7Check[] = [
       return {
         status: 'fail',
         description:
-          'No caption or subtitle tracks detected. EN 301 549 requires that ICT with video capabilities supports captioning playback.',
+          'No caption or subtitle tracks detected. A video player has to be able to show captions.',
         evidence:
           'No <track kind="captions"|"subtitles"> in DOM, no subtitle tracks in HLS/DASH manifests, no text tracks via player API.',
       };
@@ -263,14 +263,14 @@ const CLAUSE_7_CHECKS: Clause7Check[] = [
       if (options.length > 0) {
         return {
           status: 'needs_review',
-          description: `Some caption customization detected (${options.join(', ')}), but EN 301 549 expects controls for font, size, color, opacity, and position.`,
+          description: `Some caption customization detected (${options.join(', ')}), but users should be able to change font, size, color, opacity, and position.`,
           evidence: `Only ${options.length} option(s) found: ${options.join(', ')}.`,
         };
       }
       return {
         status: 'fail',
         description:
-          'No caption customization controls detected. EN 301 549 requires users to be able to modify caption appearance (font, size, color, opacity, position).',
+          'No caption customization controls detected. Users have to be able to change how captions look (font, size, color, opacity, position).',
         evidence: 'No font size, color, background, opacity, or position controls found in player UI.',
       };
     },
@@ -324,7 +324,7 @@ const CLAUSE_7_CHECKS: Clause7Check[] = [
       return {
         status: 'fail',
         description:
-          'No audio description tracks or controls detected. EN 301 549 requires mechanisms for audio description playback.',
+          'No audio description tracks or controls detected. A video player has to offer a way to select and play audio description.',
         evidence:
           `No <track kind="descriptions"> in DOM, no AD audio tracks in HLS/DASH manifests, no AD selector in player UI.${trackInfo}`,
       };
@@ -460,8 +460,8 @@ const CLAUSE_7_CHECKS: Clause7Check[] = [
     },
   },
   {
-    clauseId: '7.4.1',
-    clauseTitle: 'Player controls: ARIA labels',
+    clauseId: 'PL-1',
+    clauseTitle: 'Player controls: accessible names',
     helpText: 'All player controls (buttons, sliders) must have accessible names so screen readers can announce their purpose.',
     severity: 'critical',
     evaluate: (ctx) => {
@@ -517,8 +517,8 @@ const CLAUSE_7_CHECKS: Clause7Check[] = [
     },
   },
   {
-    clauseId: '7.4.2',
-    clauseTitle: 'Player controls: Focus indicators',
+    clauseId: 'PL-2',
+    clauseTitle: 'Player controls: focus indicators',
     helpText: 'All interactive player controls must show a visible focus indicator when navigated via keyboard, so users know which control is active.',
     severity: 'major',
     evaluate: (ctx) => {
@@ -575,8 +575,8 @@ const CLAUSE_7_CHECKS: Clause7Check[] = [
     },
   },
   {
-    clauseId: '7.4.3',
-    clauseTitle: 'Player controls: Contrast',
+    clauseId: 'PL-3',
+    clauseTitle: 'Player controls: contrast',
     helpText: 'Player control icons and text must have sufficient color contrast against their background (at least 3:1 for UI components per WCAG 1.4.11).',
     severity: 'major',
     evaluate: (ctx) => {
@@ -637,8 +637,8 @@ const CLAUSE_7_CHECKS: Clause7Check[] = [
     },
   },
   {
-    clauseId: '7.4.4',
-    clauseTitle: 'Player controls: Touch target size',
+    clauseId: 'PL-4',
+    clauseTitle: 'Player controls: target size',
     helpText: 'Player control buttons must be at least 24x24 pixels so users with motor impairments can activate them accurately (WCAG 2.5.8 level AA).',
     severity: 'minor',
     evaluate: (ctx) => {
@@ -686,8 +686,8 @@ const CLAUSE_7_CHECKS: Clause7Check[] = [
     },
   },
   {
-    clauseId: '7.1.5',
-    clauseTitle: 'Live caption delivery',
+    clauseId: 'ST-1',
+    clauseTitle: 'Live captions',
     helpText: 'Live streams must provide real-time captions so deaf or hard-of-hearing viewers can follow live content. A 3-5 second delay is acceptable for live captioning.',
     severity: 'critical',
     evaluate: (ctx) => {
@@ -718,14 +718,14 @@ const CLAUSE_7_CHECKS: Clause7Check[] = [
 
       return {
         status: 'fail',
-        description: 'Live stream detected without captions. EN 301 549 requires real-time captioning for live content.',
+        description: 'Live stream detected without captions. WCAG 1.2.4 requires captions for live audio content.',
         evidence: `Live stream (confidence: ${ctx.liveDetection.confidence}). No caption tracks found. Live indicators: ${ctx.liveDetection.indicators.join('; ')}.`,
       };
     },
   },
   {
-    clauseId: '7.5.1',
-    clauseTitle: 'DRM accessibility',
+    clauseId: 'ST-3',
+    clauseTitle: 'DRM and accessibility features',
     helpText: 'When Digital Rights Management (DRM) is used, accessibility features like captions must remain accessible. Captions should be delivered outside the DRM envelope (e.g., as sidecar tracks) so they can be rendered and customized by the player.',
     severity: 'major',
     evaluate: (ctx) => {
@@ -781,8 +781,8 @@ const CLAUSE_7_CHECKS: Clause7Check[] = [
     },
   },
   {
-    clauseId: '7.5.2',
-    clauseTitle: 'Iframe player accessibility',
+    clauseId: 'ST-4',
+    clauseTitle: 'Embedded player frames',
     helpText: 'Embedded video players in iframes must have a title attribute describing their content so screen readers can identify them. Player iframes should also allow fullscreen viewing.',
     severity: 'major',
     evaluate: (ctx) => {
@@ -847,8 +847,8 @@ const CLAUSE_7_CHECKS: Clause7Check[] = [
     },
   },
   {
-    clauseId: '7.5.3',
-    clauseTitle: 'Adaptive bitrate accessibility',
+    clauseId: 'ST-5',
+    clauseTitle: 'Captions and audio description across quality levels',
     helpText: 'When adaptive bitrate streaming is used, accessibility features (captions and audio descriptions) must be available at all quality levels, including the lowest bitrate, so users on slow connections still have access.',
     severity: 'minor',
     evaluate: (ctx) => {
@@ -896,7 +896,7 @@ const CLAUSE_7_CHECKS: Clause7Check[] = [
     },
   },
   {
-    clauseId: '7.1.6',
+    clauseId: 'ST-2',
     clauseTitle: 'Sign language interpretation',
     helpText: 'Sign language interpretation should be provided for pre-recorded and live video content to support deaf users who rely on sign language as their primary communication method.',
     severity: 'major',
@@ -951,8 +951,8 @@ const CLAUSE_7_CHECKS: Clause7Check[] = [
     },
   },
   {
-    clauseId: '7.6.1',
-    clauseTitle: 'Player SDK known accessibility issues',
+    clauseId: 'ST-6',
+    clauseTitle: 'Known issues in the detected player',
     helpText: 'Known accessibility issues for the detected video player SDK are flagged based on the player type and version. Addressing these issues proactively avoids common compliance gaps.',
     severity: 'major',
     evaluate: (ctx) => {
@@ -1009,6 +1009,14 @@ const CLAUSE_7_CHECKS: Clause7Check[] = [
     },
   },
 ];
+
+/**
+ * Static description of every video check, in the order they are evaluated.
+ * `clauseId` is the canonical check key: a real EN 301 549 clause number
+ * ("7.1.1" ... "7.3") or one of the tool's own check ids ("PL-*", "ST-*").
+ */
+export const VIDEO_CHECK_META: ReadonlyArray<{ clauseId: string; clauseTitle: string; helpText: string; severity: Severity }> =
+  CLAUSE_7_CHECKS.map(({ clauseId, clauseTitle, helpText, severity }) => ({ clauseId, clauseTitle, helpText, severity }));
 
 export function mapToClause7(
   captions: CaptionCheckResult,

@@ -170,6 +170,9 @@ function extractXMLAttr(tag: string, attr: string): string | null {
 
 // --- Network Interception ---
 
+const MAX_MANIFESTS = 40;
+const MAX_MANIFEST_CHARS = 1_000_000;
+
 export async function interceptManifests(page: Page): Promise<InterceptedManifest[]> {
   const manifests: InterceptedManifest[] = [];
 
@@ -186,9 +189,11 @@ export async function interceptManifests(page: Page): Promise<InterceptedManifes
       url.endsWith('.mpd') ||
       contentType.includes('dash+xml');
 
-    if (isHLS || isDASH) {
+    // Bounded: a page can request a great many playlists.
+    if ((isHLS || isDASH) && manifests.length < MAX_MANIFESTS) {
       try {
-        const body = await response.text();
+        const body = (await response.text()).slice(0, MAX_MANIFEST_CHARS);
+        if (manifests.length >= MAX_MANIFESTS) return;
         manifests.push({
           url,
           body,

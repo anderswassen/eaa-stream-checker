@@ -1,7 +1,8 @@
 import pg from "pg";
 import type { AuditResult } from "../types/audit.js";
 import { runMigrations } from "./migrations.js";
-import { computeClauseScore, computeClauseCounts } from "../utils/score.js";
+import { auditSummary } from "../report/build.js";
+import { DEFAULT_FRAMEWORK } from "../frameworks/index.js";
 
 const { Pool } = pg;
 
@@ -40,13 +41,20 @@ export class PgStore {
   /** Save or update a scan result. */
   async set(id: string, audit: AuditResult): Promise<void> {
     const domain = extractDomain(audit.url);
-    const score = computeScore(audit);
-    const counts = computeClauseCounts(audit);
+    // Same builder as the report, so history can never disagree with it.
+    const summary = auditSummary(audit);
+    const score = summary?.passRate ?? null;
+    const counts = {
+      passed: summary?.passed ?? 0,
+      failed: summary?.failed ?? 0,
+      needsReview: summary?.needsReview ?? 0,
+      totalChecks: summary?.totalChecks ?? 0,
+    };
 
     await this.pool.query(
       `INSERT INTO scan_results
-        (id, url, domain, scanned_at, status, score, passed, failed, needs_review, total_checks, duration_ms, deep_scan, result_json)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+        (id, url, domain, scanned_at, status, score, passed, failed, needs_review, total_checks, duration_ms, deep_scan, result_json, framework)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
        ON CONFLICT (id) DO UPDATE SET
         status = EXCLUDED.status,
         score = EXCLUDED.score,
@@ -55,7 +63,8 @@ export class PgStore {
         needs_review = EXCLUDED.needs_review,
         total_checks = EXCLUDED.total_checks,
         duration_ms = EXCLUDED.duration_ms,
-        result_json = EXCLUDED.result_json`,
+        result_json = EXCLUDED.result_json,
+        framework = EXCLUDED.framework`,
       [
         id,
         audit.url,
@@ -70,6 +79,7 @@ export class PgStore {
         audit.duration ?? null,
         audit.deepScan ?? false,
         JSON.stringify(audit),
+        audit.framework ?? null,
       ]
     );
   }
@@ -82,6 +92,52 @@ export class PgStore {
     );
     if (rows.length === 0) return undefined;
     return rows[0].result_json as AuditResult;
+  }
+
+  /**
+   * The completed scan of the same URL and framework that came immediately
+   * before the given moment, plus how many such scans exist up to that moment.
+   */
+  async getPrevious(
+    url: string,
+    framework: string,
+    before: string
+  ): Promise<{ previous: { id: string; scannedAt: string } | null; countUpTo: number }> {
+    const where = `url = $1 AND status = 'completed' AND COALESCE(framework, '${DEFAULT_FRAMEWORK}') = $2`;
+    const { rows } = await this.pool.query(
+      `SELECT id, scanned_at FROM scan_results
+       WHERE ${where} AND scanned_at < $3
+       ORDER BY scanned_at DESC
+       LIMIT 1`,
+      [url, framework, before]
+    );
+    const { rows: countRows } = await this.pool.query(
+      `SELECT COUNT(*) AS n FROM scan_results WHERE ${where} AND scanned_at <= $3`,
+      [url, framework, before]
+    );
+    return {
+      previous: rows[0] ? { id: rows[0].id, scannedAt: new Date(rows[0].scanned_at).toISOString() } : null,
+      countUpTo: parseInt(countRows[0].n, 10),
+    };
+  }
+
+  /** Totals for the public usage counter. Counts only: no addresses. */
+  async getTotals(): Promise<{ scans: number; checks: number; sites: number; since: string | null }> {
+    const { rows } = await this.pool.query(
+      `SELECT COUNT(*) AS scans,
+              COALESCE(SUM(total_checks), 0) AS checks,
+              COUNT(DISTINCT domain) AS sites,
+              MIN(scanned_at) AS since
+       FROM scan_results
+       WHERE status = 'completed'`
+    );
+    const r = rows[0] ?? {};
+    return {
+      scans: parseInt(r.scans ?? "0", 10),
+      checks: parseInt(r.checks ?? "0", 10),
+      sites: parseInt(r.sites ?? "0", 10),
+      since: r.since ? new Date(r.since).toISOString() : null,
+    };
   }
 
   /** List all scans (summary only, most recent first). */
@@ -126,10 +182,11 @@ export class PgStore {
       needsReview: number;
       totalChecks: number;
       durationMs: number | null;
+      framework: string;
     }>
   > {
     const { rows } = await this.pool.query(
-      `SELECT id, scanned_at, score, passed, failed, needs_review, total_checks, duration_ms
+      `SELECT id, scanned_at, score, passed, failed, needs_review, total_checks, duration_ms, framework
        FROM scan_results
        WHERE url = $1 AND status = 'completed'
        ORDER BY scanned_at DESC
@@ -145,6 +202,7 @@ export class PgStore {
       needsReview: r.needs_review,
       totalChecks: r.total_checks,
       durationMs: r.duration_ms,
+      framework: r.framework ?? DEFAULT_FRAMEWORK,
     }));
   }
 
@@ -163,10 +221,11 @@ export class PgStore {
       needsReview: number;
       totalChecks: number;
       durationMs: number | null;
+      framework: string;
     }>
   > {
     const { rows } = await this.pool.query(
-      `SELECT id, url, scanned_at, score, passed, failed, needs_review, total_checks, duration_ms
+      `SELECT id, url, scanned_at, score, passed, failed, needs_review, total_checks, duration_ms, framework
        FROM scan_results
        WHERE domain = $1 AND status = 'completed'
        ORDER BY scanned_at DESC
@@ -183,6 +242,7 @@ export class PgStore {
       needsReview: r.needs_review,
       totalChecks: r.total_checks,
       durationMs: r.duration_ms,
+      framework: r.framework ?? DEFAULT_FRAMEWORK,
     }));
   }
 
@@ -306,8 +366,4 @@ function extractDomain(url: string): string {
   } catch {
     return url;
   }
-}
-
-function computeScore(audit: AuditResult): number | null {
-  return computeClauseScore(audit);
 }

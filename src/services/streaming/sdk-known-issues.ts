@@ -296,7 +296,7 @@ export function lookupKnownIssues(players: DetectedPlayer[]): SDKKnownIssuesResu
 
     if (applicableIssues.some((i) => i.workaround)) {
       recommendations.push(
-        'Workarounds are available for some issues — see individual findings for details.'
+        'Workarounds are available for some issues. See the individual findings for details.'
       );
     }
 

@@ -8,9 +8,59 @@
  * open scanning proxy.
  */
 
-const RATE_LIMIT_MAX = parseInt(process.env.SCAN_RATE_LIMIT_MAX ?? "10", 10);
-const RATE_LIMIT_WINDOW_MS = parseInt(process.env.SCAN_RATE_LIMIT_WINDOW_MS ?? "60000", 10);
-const MAX_CONCURRENT_SCANS = parseInt(process.env.MAX_CONCURRENT_SCANS ?? "3", 10);
+function positiveIntEnv(name: string, fallback: number): number {
+  const parsed = Number.parseInt(process.env[name] ?? "", 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const RATE_LIMIT_MAX = positiveIntEnv("SCAN_RATE_LIMIT_MAX", 10);
+const RATE_LIMIT_WINDOW_MS = positiveIntEnv("SCAN_RATE_LIMIT_WINDOW_MS", 60000);
+const MAX_CONCURRENT_SCANS = positiveIntEnv("MAX_CONCURRENT_SCANS", 3);
+
+/**
+ * Parse the TRUST_PROXY setting: "true", "false", or the number of proxy hops
+ * in front of the server. Default is 1 (one reverse proxy), so that
+ * X-Forwarded-For entries added by the client itself are not believed.
+ */
+export function parseTrustProxy(value: string | undefined): boolean | number {
+  const v = (value ?? "").trim().toLowerCase();
+  if (v === "") return 1;
+  if (v === "true") return true;
+  if (v === "false" || v === "0") return false;
+  const hops = Number(v);
+  return Number.isInteger(hops) && hops > 0 && hops <= 10 ? hops : 1;
+}
+
+/**
+ * The value to hand to Fastify's `trustProxy`. A hop count N becomes a
+ * function that believes the N addresses closest to the server (Fastify 5
+ * itself treats a bare number as "trust nobody").
+ */
+export function trustProxyOption(value: string | undefined): boolean | ((address: string, hop: number) => boolean) {
+  const parsed = parseTrustProxy(value);
+  if (typeof parsed === "boolean") return parsed;
+  return (_address: string, hop: number) => hop < parsed;
+}
+
+/**
+ * Parse a `limit` query parameter: a positive integer, capped at `max`.
+ * Returns `fallback` when absent and `null` when present but invalid.
+ */
+export function parseLimit(value: unknown, fallback: number, max: number): number | null {
+  if (value === undefined || value === null || value === "") return Math.min(fallback, max);
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const text = String(value).trim();
+  if (!/^\d{1,9}$/.test(text)) return null;
+  const n = Number(text);
+  if (n < 1) return null;
+  return Math.min(n, max);
+}
+
+/** Forget all rate-limit windows and scan slots (tests only). */
+export function resetRateLimits(): void {
+  windows.clear();
+  activeScans = 0;
+}
 
 interface Window {
   count: number;

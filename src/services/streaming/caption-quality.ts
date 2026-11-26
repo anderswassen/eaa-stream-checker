@@ -385,34 +385,53 @@ function calculateSyncScore(
 
 // --- Download Caption File ---
 
+const MAX_CAPTION_BYTES = 2_000_000;
+
+/**
+ * Download a caption file through the page (so the site's own cookies and
+ * CORS rules apply). The request passes the same checks as every other
+ * request the page makes: the URL is validated here, the browser context's
+ * request guard sees it, and the egress proxy checks every redirect hop. As a
+ * last line, the final URL after redirects is validated again before the body
+ * is used. The body is only parsed; it is never returned by the API.
+ */
 async function downloadCaptionFile(
   page: Page,
   url: string
 ): Promise<string | null> {
   try {
-    // SSRF guard: never let a manifest point the fetch at an internal host.
     await assertUrlAllowed(url);
   } catch {
     return null;
   }
   try {
-    const content = await page.evaluate(async (captionUrl: string) => {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-      try {
-        const response = await fetch(captionUrl, {
-          signal: controller.signal,
-          credentials: 'same-origin',
-        });
-        clearTimeout(timeoutId);
-        if (!response.ok) return null;
-        return await response.text();
-      } catch {
-        clearTimeout(timeoutId);
-        return null;
-      }
-    }, url);
-    return content;
+    const result = await page.evaluate(
+      async ({ captionUrl, maxBytes }: { captionUrl: string; maxBytes: number }) => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000);
+        try {
+          const response = await fetch(captionUrl, {
+            signal: controller.signal,
+            credentials: 'same-origin',
+          });
+          if (!response.ok) return null;
+          const declared = Number(response.headers.get('content-length') ?? '0');
+          if (declared > maxBytes) return null;
+          const text = await response.text();
+          return { finalUrl: response.url, text: text.slice(0, maxBytes) };
+        } catch {
+          return null;
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      },
+      { captionUrl: url, maxBytes: MAX_CAPTION_BYTES }
+    );
+    if (!result) return null;
+    if (result.finalUrl && result.finalUrl !== url) {
+      await assertUrlAllowed(result.finalUrl);
+    }
+    return result.text;
   } catch {
     return null;
   }

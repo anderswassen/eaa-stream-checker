@@ -6,8 +6,14 @@ services:
     environment:
       - NODE_ENV=production
       - HOST=0.0.0.0
+      # The image default is 8080. Compose pins 3000 because the frontend's
+      # nginx proxies to backend:3000.
       - PORT=3000
       - DATABASE_URL=postgresql://eaa:eaa@db:5432/eaa
+      # Owner-only history. Leave empty to switch history off.
+      - ADMIN_TOKEN=${ADMIN_TOKEN:-}
+      # One reverse proxy (the frontend's nginx) sits in front of the backend.
+      - TRUST_PROXY=1
     depends_on:
       db:
         condition: service_healthy
@@ -26,7 +32,8 @@ services:
       POSTGRES_PASSWORD: eaa
       POSTGRES_DB: eaa
     ports:
-      - "5432:5432"
+      # Development credentials: reachable from this machine only.
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:

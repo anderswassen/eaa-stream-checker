@@ -1,5 +1,17 @@
 import type { AuditResult, AuditStore } from "../types/audit.js";
 import { PgStore } from "./pg-store.js";
+import { LruMap } from "./lru.js";
+
+/** How many audits to keep in memory. Older ones are read from PostgreSQL on demand. */
+export function maxCachedAudits(): number {
+  const n = Number.parseInt(process.env.MAX_CACHED_AUDITS ?? "", 10);
+  return Number.isInteger(n) && n > 0 ? n : 200;
+}
+
+/** Bounded in-memory store used when no database is configured. */
+export function createMemoryStore(): AuditStore {
+  return new LruMap<string, AuditResult>(maxCachedAudits());
+}
 
 /**
  * Wraps PgStore behind the AuditStore interface so existing
@@ -7,7 +19,7 @@ import { PgStore } from "./pg-store.js";
  * in-memory cache and PostgreSQL. Reads hit cache first, then DB.
  */
 export class PersistentStore implements AuditStore {
-  private cache = new Map<string, AuditResult>();
+  private cache = new LruMap<string, AuditResult>(maxCachedAudits());
   readonly pg: PgStore;
 
   constructor(connectionString: string) {

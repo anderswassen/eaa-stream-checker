@@ -11,49 +11,49 @@ interface SDKProbe {
 const SDK_PROBES: SDKProbe[] = [
   {
     sdk: 'hls.js',
-    detect: `typeof window.Hls !== 'undefined' || document.querySelector('script[src*="hls.js"], script[src*="hls.min.js"]') !== null`,
+    detect: `typeof window.Hls !== 'undefined' || window.__eaaDeepFind('script[src*="hls.js"], script[src*="hls.min.js"]') !== null`,
     version: `typeof window.Hls !== 'undefined' && window.Hls.version ? window.Hls.version : null`,
     containerSelector: 'video',
   },
   {
     sdk: 'dash.js',
-    detect: `typeof window.dashjs !== 'undefined' || document.querySelector('script[src*="dash.all"], script[src*="dash.js"]') !== null`,
+    detect: `typeof window.dashjs !== 'undefined' || window.__eaaDeepFind('script[src*="dash.all"], script[src*="dash.js"]') !== null`,
     version: `typeof window.dashjs !== 'undefined' && window.dashjs.Version ? window.dashjs.Version : null`,
     containerSelector: 'video',
   },
   {
     sdk: 'shaka',
-    detect: `typeof window.shaka !== 'undefined' || document.querySelector('script[src*="shaka-player"]') !== null`,
+    detect: `typeof window.shaka !== 'undefined' || window.__eaaDeepFind('script[src*="shaka-player"]') !== null`,
     version: `typeof window.shaka !== 'undefined' && window.shaka.Player && window.shaka.Player.version ? window.shaka.Player.version : null`,
     containerSelector: 'video',
   },
   {
     sdk: 'videojs',
-    detect: `typeof window.videojs !== 'undefined' || document.querySelector('.video-js') !== null`,
+    detect: `typeof window.videojs !== 'undefined' || window.__eaaDeepFind('.video-js') !== null`,
     version: `typeof window.videojs !== 'undefined' && window.videojs.VERSION ? window.videojs.VERSION : null`,
     containerSelector: '.video-js',
   },
   {
     sdk: 'jwplayer',
-    detect: `typeof window.jwplayer !== 'undefined' || document.querySelector('.jwplayer') !== null`,
+    detect: `typeof window.jwplayer !== 'undefined' || window.__eaaDeepFind('.jwplayer') !== null`,
     version: `typeof window.jwplayer !== 'undefined' && window.jwplayer.version ? window.jwplayer.version : null`,
     containerSelector: '.jwplayer',
   },
   {
     sdk: 'bitmovin',
-    detect: `typeof window.bitmovin !== 'undefined' || document.querySelector('[class*="bitmovin"], bitmovin-player, [id*="bitmovin"]') !== null`,
+    detect: `typeof window.bitmovin !== 'undefined' || window.__eaaDeepFind('[class*="bitmovin"], bitmovin-player, [id*="bitmovin"]') !== null`,
     version: `typeof window.bitmovin !== 'undefined' && window.bitmovin.player && window.bitmovin.player.Player && window.bitmovin.player.Player.version ? window.bitmovin.player.Player.version : null`,
     containerSelector: '[class*="bitmovin"], bitmovin-player, [id*="bitmovin"]',
   },
   {
     sdk: 'plyr',
-    detect: `typeof window.Plyr !== 'undefined' || document.querySelector('.plyr') !== null`,
+    detect: `typeof window.Plyr !== 'undefined' || window.__eaaDeepFind('.plyr') !== null`,
     version: `typeof window.Plyr !== 'undefined' && window.Plyr.version ? window.Plyr.version : null`,
     containerSelector: '.plyr',
   },
   {
     sdk: 'eyevinn',
-    detect: `document.querySelector('eyevinn-video') !== null`,
+    detect: `window.__eaaDeepFind('eyevinn-video') !== null`,
     version: `null`,
     containerSelector: 'eyevinn-video',
   },
@@ -69,9 +69,16 @@ async function detectMediaElements(page: Page): Promise<MediaElementInfo[]> {
       trackCount: number;
     }> = [];
 
+    // Build a best-effort, RESOLVABLE selector. A descendant selector cannot
+    // cross a shadow boundary, so if the element lives inside a shadow root we
+    // collapse to the host's selector (a custom element, resolvable via
+    // __eaaDeepFind, whose shadow tree we can then pierce).
     const buildSelector = (el: Element): string => {
+      const root = el.getRootNode();
+      if (root instanceof ShadowRoot) return buildSelector(root.host);
       if (el.id) return `#${el.id}`;
       const tag = el.tagName.toLowerCase();
+      if (tag.includes('-')) return tag; // custom element — resolvable on its own
       const parent = el.parentElement;
       if (!parent) return tag;
       const siblings = Array.from(parent.children).filter(
@@ -83,9 +90,9 @@ async function detectMediaElements(page: Page): Promise<MediaElementInfo[]> {
     };
 
     for (const tag of ['video', 'audio'] as const) {
-      document.querySelectorAll(tag).forEach((el) => {
+      window.__eaaDeepAll(tag).forEach((el) => {
         const mediaEl = el as HTMLVideoElement | HTMLAudioElement;
-        const tracks = el.querySelectorAll('track');
+        const tracks = window.__eaaDeepAll('track', el);
         elements.push({
           tagName: tag,
           selector: buildSelector(el),
@@ -131,21 +138,34 @@ export async function detectPlayers(page: Page): Promise<DetectedPlayer[]> {
   if (players.length === 0 && mediaElements.length > 0) {
     // Find the nearest ancestor that contains both the media element and controls
     const containerSelector = await page.evaluate((mediaSelector) => {
-      const media = document.querySelector(mediaSelector);
+      const media =
+        window.__eaaDeepFind(mediaSelector) ??
+        window.__eaaDeepFind('video, audio');
       if (!media) return mediaSelector;
 
-      let current: Element | null = media.parentElement;
+      // Walk up the ancestor chain, crossing shadow boundaries via the host,
+      // to the nearest element that also contains the player controls.
+      const parentOf = (el: Element): Element | null =>
+        el.parentElement ??
+        ((el.getRootNode() as ShadowRoot).host as Element | undefined ?? null);
+
+      const controlsSel =
+        'button, [role="button"], input[type="range"], [role="slider"]';
+
+      let current: Element | null = parentOf(media);
       while (current && current !== document.body) {
-        const hasControls = current.querySelector(
-          'button, [role="button"], input[type="range"], [role="slider"]'
-        );
-        if (hasControls) {
+        // A custom element that hosts the video is almost always the player
+        // wrapper (controls live in its shadow root).
+        const tag = current.tagName.toLowerCase();
+        const hasControls =
+          window.__eaaDeepAll(controlsSel, current).length > 0;
+        if (tag.includes('-') || hasControls) {
           if (current.id) return `#${current.id}`;
-          const tag = current.tagName.toLowerCase();
+          if (tag.includes('-')) return tag;
           const cls = Array.from(current.classList).slice(0, 2).join('.');
           return cls ? `${tag}.${cls}` : tag;
         }
-        current = current.parentElement;
+        current = parentOf(current);
       }
 
       return mediaSelector;

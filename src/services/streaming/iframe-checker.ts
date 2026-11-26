@@ -46,7 +46,7 @@ function isPlayerEmbed(src: string): boolean {
 
 export async function checkIframes(page: Page): Promise<IframeCheckResult> {
   const iframeData = await page.evaluate(() => {
-    const iframes = document.querySelectorAll('iframe');
+    const iframes = window.__eaaDeepAll('iframe');
     const results: Array<{
       src: string;
       hasTitle: boolean;
@@ -56,7 +56,8 @@ export async function checkIframes(page: Page): Promise<IframeCheckResult> {
       allowAttributes: string[];
     }> = [];
 
-    iframes.forEach((iframe) => {
+    iframes.forEach((el) => {
+      const iframe = el as HTMLIFrameElement;
       const src = iframe.src || iframe.getAttribute('src') || '';
       const title = iframe.title || iframe.getAttribute('title') || '';
       const sandbox = iframe.getAttribute('sandbox');
@@ -85,7 +86,12 @@ export async function checkIframes(page: Page): Promise<IframeCheckResult> {
       isPlayerEmbed: isPlayer,
     };
 
-    playerIframes.push(info);
+    // Only known player embeds belong here — substring matching on generic
+    // words previously mislabelled e.g. Stripe's controller-with-preconnect
+    // iframe as a player. Non-player iframes are still checked for issues below.
+    if (isPlayer) {
+      playerIframes.push(info);
+    }
 
     // Check for missing title attribute (accessibility requirement)
     if (!data.hasTitle) {

@@ -1,0 +1,78 @@
+/**
+ * Titles as printed in EN 301 549 V4.1.1 (2026-09), clauses 7 and 9.
+ * Checked against the published text. V4.1.1 points to WCAG 2.2, says
+ * "subtitles" where V3.2.1 said "captioning", and makes 9.4.1.1 void because
+ * WCAG 2.2 removed 4.1.1 Parsing.
+ */
+export const V4_VOID_WCAG = ["4.1.1"];
+
+export const V4_CLAUSE7_TITLES: Record<string, string> = {
+  "7.1.1": "Subtitle playback",
+  "7.1.2": "Subtitle synchronization",
+  "7.1.3": "Preservation of subtitles",
+  "7.1.4": "Subtitle characteristics",
+  "7.1.5": "Spoken subtitles",
+  "7.2.1": "Audio description playback",
+  "7.2.2": "Audio description synchronization",
+  "7.2.3": "Preservation of audio description",
+  "7.3": "User control of audiovisual accessibility features",
+};
+
+/** Clause 9 titles keyed by WCAG number. */
+export const V4_CLAUSE9_TITLES: Record<string, string> = {
+  "1.1.1": "Non-text content",
+  "1.2.1": "Audio-only and video-only (pre-recorded)",
+  "1.2.2": "Subtitles (pre-recorded)",
+  "1.2.3": "Audio description or media alternative (pre-recorded)",
+  "1.2.4": "Subtitles (live)",
+  "1.2.5": "Audio description (pre-recorded)",
+  "1.3.1": "Info and relationships",
+  "1.3.2": "Meaningful sequence",
+  "1.3.3": "Sensory characteristics",
+  "1.3.4": "Orientation",
+  "1.3.5": "Identify input purpose",
+  "1.4.1": "Use of colour",
+  "1.4.2": "Audio control",
+  "1.4.3": "Contrast (minimum)",
+  "1.4.4": "Resize text",
+  "1.4.5": "Images of text",
+  "1.4.10": "Reflow",
+  "1.4.11": "Non-text contrast",
+  "1.4.12": "Text spacing",
+  "1.4.13": "Content on hover or focus",
+  "2.1.1": "Keyboard",
+  "2.1.2": "No keyboard trap",
+  "2.1.4": "Character key shortcuts",
+  "2.2.1": "Timing adjustable",
+  "2.2.2": "Pause, stop, hide",
+  "2.3.1": "Three flashes or below threshold",
+  "2.4.1": "Bypass blocks",
+  "2.4.2": "Page titled",
+  "2.4.3": "Focus order",
+  "2.4.4": "Link purpose (in context)",
+  "2.4.5": "Multiple ways",
+  "2.4.6": "Headings and labels",
+  "2.4.7": "Focus visible",
+  "2.4.11": "Focus not obscured (minimum)",
+  "2.5.1": "Pointer gestures",
+  "2.5.2": "Pointer cancellation",
+  "2.5.3": "Label in name",
+  "2.5.4": "Motion actuation",
+  "2.5.7": "Dragging movements",
+  "2.5.8": "Target size (minimum)",
+  "3.1.1": "Language of page",
+  "3.1.2": "Language of parts",
+  "3.2.1": "On focus",
+  "3.2.2": "On input",
+  "3.2.3": "Consistent navigation",
+  "3.2.4": "Consistent identification",
+  "3.2.6": "Consistent help",
+  "3.3.1": "Error identification",
+  "3.3.2": "Labels or instructions",
+  "3.3.3": "Error suggestion",
+  "3.3.4": "Error prevention (legal, financial, data)",
+  "3.3.7": "Redundant entry",
+  "3.3.8": "Accessible authentication (minimum)",
+  "4.1.2": "Name, role, value",
+  "4.1.3": "Status messages",
+};

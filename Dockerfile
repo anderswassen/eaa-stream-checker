@@ -11,33 +11,43 @@ RUN npm run build
 FROM node:20-slim AS backend-build
 
 WORKDIR /app
-COPY package.json package-lock.json* ./
+# No browser is needed to compile.
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json ./
 COPY src ./src
 RUN npx tsc
 
 # --- Runtime ---
+# The image tag and the playwright-core version in package.json must be the
+# same version: the image ships exactly the Chromium build that version drives.
 FROM mcr.microsoft.com/playwright:v1.58.2-noble
 
 WORKDIR /app
 
-COPY package.json package-lock.json* ./
-RUN npm ci --omit=dev && npx playwright-core install --with-deps chromium
+ENV NODE_ENV=production
+ENV HOST=0.0.0.0
+ENV PORT=8080
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+# Chromium and its system libraries are already in the base image.
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --from=backend-build /app/dist ./dist
 COPY --from=frontend-build /app/frontend/dist ./public
 
-EXPOSE 3000
-
 ARG GIT_SHA=unknown
 ENV GIT_SHA=${GIT_SHA}
-ENV NODE_ENV=production
-ENV HOST=0.0.0.0
-ENV PORT=3000
-ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+
+# Run as the unprivileged user that the Playwright image provides.
+USER pwuser
+
+EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-  CMD curl -f http://localhost:${PORT}/health || exit 1
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 8080) + '/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
 CMD ["node", "dist/src/server.js"]

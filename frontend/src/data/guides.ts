@@ -17,15 +17,15 @@ export const guides: Guide[] = [
   {
     slug: 'eaa-streaming-compliance',
     title: 'EAA Compliance for Streaming Services: The Complete Guide',
-    metaTitle: 'EAA Compliance for Streaming Services — Complete 2026 Guide',
+    metaTitle: 'EAA Compliance for Streaming Services: Complete 2026 Guide',
     metaDescription: 'Complete guide to European Accessibility Act compliance for streaming platforms. Learn what the EAA requires for video services, EN 301 549 Clause 7 obligations, enforcement timelines, and how to audit your streaming platform.',
     intro: 'The European Accessibility Act (EAA) has fundamentally changed the compliance landscape for streaming services across Europe. Since the enforcement deadline of 28 June 2025, every streaming platform, OTT service, and video-on-demand provider serving EU customers must meet the accessibility requirements defined in EN 301 549. This guide explains exactly what the EAA means for streaming services, what you need to do, and how to verify compliance.',
     sections: [
       {
         heading: 'What Is the European Accessibility Act?',
-        content: `The European Accessibility Act (Directive 2019/882) is EU legislation that establishes binding accessibility requirements for products and services. It was adopted in 2019 and member states were required to transpose it into national law by 28 June 2022. The compliance deadline for services — including streaming platforms — was 28 June 2025.
+        content: `The European Accessibility Act (Directive 2019/882) is EU legislation that establishes binding accessibility requirements for products and services. It was adopted in 2019 and member states were required to transpose it into national law by 28 June 2022. The compliance deadline for services, including streaming platforms, was 28 June 2025.
 
-The EAA covers a wide range of digital services, but its impact on streaming services is particularly significant. The Act explicitly includes "services providing access to audiovisual media services" in its scope. This means any platform that streams video content to EU consumers — whether subscription VOD, free ad-supported streaming, live event streaming, or catch-up TV — must comply.
+The EAA covers a wide range of digital services, but its impact on streaming services is particularly significant. The Act explicitly includes "services providing access to audiovisual media services" in its scope. This means any platform that streams video content to EU consumers, whether subscription VOD, free ad-supported streaming, live event streaming, or catch-up TV, must comply.
 
 Unlike the Web Content Accessibility Guidelines (WCAG) alone, the EAA requires compliance with the full EN 301 549 standard, which goes well beyond web content accessibility to include specific requirements for video playback, captions, audio description, and player controls.`
       },
@@ -46,9 +46,9 @@ The key factor is whether the service is available to EU consumers. Even platfor
         heading: 'EN 301 549: The Technical Standard',
         content: `EN 301 549 is the harmonised European standard for ICT accessibility. When the EAA says services must be "accessible," EN 301 549 defines exactly what that means in technical terms. For streaming services, two sections are critical:
 
-**Clause 7 — ICT with Video Capabilities**: This clause covers everything specific to video playback. It requires caption support (7.1.1), caption synchronization (7.1.2), audio description (7.2.1), user controls for captions and audio description (7.3), and accessible player controls (7.4). These requirements go far beyond what a standard WCAG audit covers.
+**Clause 7: ICT with Video Capabilities**: This clause covers everything specific to video playback. It requires caption support (7.1.1), caption synchronization (7.1.2), audio description (7.2.1), and user controls for captions and audio description (7.3). These requirements go far beyond what a standard WCAG audit covers.
 
-**Clause 9 — Web Content**: This clause maps directly to WCAG 2.2 Level AA. It covers all the standard web accessibility requirements: text alternatives, colour contrast, keyboard navigation, focus management, ARIA markup, and more. Every page of your streaming service — not just the video player — must meet these criteria.
+**Clause 9: Web Content**: This clause carries the WCAG Level AA success criteria: WCAG 2.1 in V3.2.1, the version cited today, and WCAG 2.2 in V4.1.1, which was published in September 2026 and is not yet the formally cited version. It covers all the standard web accessibility requirements: text alternatives, colour contrast, keyboard navigation, focus management, ARIA markup, and more. Every page of your streaming service, not just the video player, must meet these criteria.
 
 The combination of Clause 7 and Clause 9 means streaming services face a dual compliance burden that most generic accessibility tools don't fully address.`
       },
@@ -56,23 +56,23 @@ The combination of Clause 7 and Clause 9 means streaming services face a dual co
         heading: 'Clause 7 Requirements in Detail',
         content: `Clause 7 of EN 301 549 establishes requirements that are specific to video and media services. Here are the key obligations:
 
-**Captions (7.1.1–7.1.5)**: All pre-recorded video content must have synchronised captions. Captions must be preserved through transmission (not stripped by encoding). Users must be able to customise caption appearance (font, size, colour, background). Live content requires real-time captioning.
+**Captions (7.1.1–7.1.5)**: All pre-recorded video content must have synchronised captions. Captions must be preserved through transmission (not stripped by encoding). Users must be able to customise caption appearance (font, size, colour, background). Clause 7.1.5 covers spoken subtitles: subtitles that can be read aloud.
 
-**Audio Description (7.2.1–7.2.3)**: Pre-recorded video must provide audio description — a narrated track describing important visual information for blind and low-vision users. Audio description must be synchronised with the video and preserved through the delivery chain.
+**Audio Description (7.2.1–7.2.3)**: Pre-recorded video must provide audio description, a narrated track describing important visual information for blind and low-vision users. Audio description must be synchronised with the video and preserved through the delivery chain.
 
-**Sign Language (7.1.6)**: Where sign language content is available, the platform must support its display. This may include picture-in-picture sign language interpreters or dedicated sign language video tracks.
+**Sign language**: Clause 7 has no requirement of its own for sign language interpretation. Some national rules and broadcasters ask for it, and EAA Checker looks for it as one of its own checks.
 
 **User Controls (7.3)**: Users must have the ability to activate, deactivate, and adjust captions, audio description, and spoken subtitles. These controls must be at the same level of interaction as primary media controls (play, pause, volume).
 
-**Player Controls (7.4)**: All player interface elements must be accessible. This means ARIA labels for screen readers, visible focus indicators for keyboard users, sufficient colour contrast (3:1 minimum per WCAG 1.4.11), and minimum touch target sizes.
+**Player controls**: Clause 7 has no separate clause for player buttons. They are web content, so the WCAG criteria in Clause 9 apply: accessible names (4.1.2), visible focus (2.4.7), contrast of at least 3:1 (1.4.11) and, in WCAG 2.2, target size (2.5.8).
 
-**DRM Compatibility (7.5)**: Digital Rights Management must not prevent access to accessibility features. Captions and audio description must remain functional regardless of content protection.`
+**DRM**: Not a clause of its own, but content protection must not stop captions and audio description from working. See 7.1.3 and 7.2.3 on preservation.`
       },
       {
         heading: 'How to Audit Your Streaming Platform',
         content: `A comprehensive EAA compliance audit for streaming involves several layers:
 
-1. **Web content audit**: Run a WCAG 2.2 AA audit on all pages — home, browse, search, account, player pages. Check every page a user might visit, not just the landing page.
+1. **Web content audit**: Run a WCAG 2.2 AA audit on all pages, home, browse, search, account, player pages. Check every page a user might visit, not just the landing page.
 
 2. **Video player audit**: Test the player interface for keyboard operability, screen reader compatibility, focus management, and control contrast. Test with multiple assistive technologies.
 
@@ -84,7 +84,7 @@ The combination of Clause 7 and Clause 9 means streaming services face a dual co
 
 6. **Cross-device testing**: The EAA applies across all platforms. Test web, mobile web, native apps, and smart TV apps separately.
 
-EAA Stream Checker automates steps 1–5 for your web-based player. Paste a URL and get a full EN 301 549 compliance report in 30 seconds — covering both Clause 7 (video) and Clause 9 (web content) requirements.`
+EAA Checker automates steps 1–5 for your web-based player. Paste a URL and get a screening report that covers both Clause 7 (video) and Clause 9 (web content). It is an automated screening, not a full audit.`
       },
       {
         heading: 'Enforcement and Penalties',
@@ -104,7 +104,7 @@ Enforcement is ramping up throughout 2026 as national authorities establish thei
         heading: 'Getting Started with Compliance',
         content: `If you're starting your EAA compliance journey for a streaming service, here's a practical roadmap:
 
-1. **Baseline audit**: Use EAA Stream Checker to scan your main streaming URL and get an instant compliance score with EN 301 549 clause mapping.
+1. **Baseline audit**: Use EAA Checker to scan your main streaming URL and get a list of failed checks, each one cited to its EN 301 549 clause.
 
 2. **Prioritise critical issues**: Focus first on Clause 7 caption and audio description requirements, and Clause 9 keyboard accessibility. These affect the largest number of users.
 
@@ -125,13 +125,13 @@ Enforcement is ramping up throughout 2026 as national authorities establish thei
   {
     slug: 'en-301-549-streaming',
     title: 'EN 301 549 for Streaming Media: Technical Requirements',
-    metaTitle: 'EN 301 549 Streaming Requirements — Clause 7 & 9 Explained',
+    metaTitle: 'EN 301 549 Streaming Requirements: Clause 7 & 9 Explained',
     metaDescription: 'Technical deep-dive into EN 301 549 requirements for streaming services. Clause 7 video accessibility, Clause 9 web content, HLS/DASH manifest requirements, and automated compliance testing.',
     intro: 'EN 301 549 is the European harmonised standard that defines the technical accessibility requirements for ICT products and services. For streaming media, it imposes specific obligations across two key clauses: Clause 7 for video capabilities and Clause 9 for web content. This guide breaks down every relevant requirement and explains how to test for compliance.',
     sections: [
       {
         heading: 'Understanding EN 301 549',
-        content: `EN 301 549 (full title: "Accessibility requirements for ICT products and services") is maintained by ETSI, CEN, and CENELEC. It serves as the presumption-of-conformity standard for the European Accessibility Act — meaning that if your service meets EN 301 549, you are presumed to comply with the EAA's accessibility requirements.
+        content: `EN 301 549 (full title: "Accessibility requirements for ICT products and services") is maintained by ETSI, CEN, and CENELEC. It serves as the presumption-of-conformity standard for the European Accessibility Act, meaning that if your service meets EN 301 549, you are presumed to comply with the EAA's accessibility requirements.
 
 The standard is extensive, covering everything from hardware to software to web content to documentation. For streaming services, the relevant sections are Clause 7 (ICT with video capabilities), Clause 9 (Web), Clause 10 (Non-web documents, if applicable), and Clause 11 (Software, for native apps).
 
@@ -140,8 +140,8 @@ EN 301 549 Clause 9 maps directly to WCAG 2.2 Level AA success criteria, using t
 Clause 7, however, has no WCAG equivalent. These requirements are unique to media services and require specialised testing that most accessibility tools don't provide.`
       },
       {
-        heading: 'Clause 7: Video Capabilities — Full Breakdown',
-        content: `**7.1 — Caption Processing Technology**
+        heading: 'Clause 7: Video Capabilities: Full Breakdown',
+        content: `**7.1: Caption Processing Technology**
 
 7.1.1 (Captioning Playback): The player must be able to display captions when they are provided. This means the player must support at least one caption format (WebVTT, SRT, TTML) and have a mechanism to enable/disable caption display.
 
@@ -149,11 +149,11 @@ Clause 7, however, has no WCAG equivalent. These requirements are unique to medi
 
 7.1.3 (Preservation of Captioning): Captions must not be stripped or lost during transmission. If content has captions at the source, they must be available to the end user. This is particularly relevant for transcoding and CDN delivery chains.
 
-7.1.4 (Captioning Characteristics): Users must be able to customise caption presentation — at minimum, font size and foreground/background colours. This ensures captions are readable for users with different visual needs.
+7.1.4 (Captioning Characteristics): Users must be able to customise caption presentation, at minimum, font size and foreground/background colours. This ensures captions are readable for users with different visual needs.
 
-7.1.5 (Spoken Subtitles / Live Captions): For live content, real-time captions must be provided. This typically requires integration with live captioning services (human captioners or ASR-based solutions).
+7.1.5 (Spoken Subtitles): Where the player shows subtitles, it should be possible to have them read aloud. Captions for live content are covered by WCAG 1.2.4 in Clause 9, not by Clause 7.
 
-**7.2 — Audio Description Technology**
+**7.2: Audio Description Technology**
 
 7.2.1 (Audio Description Playback): The player must support audio description tracks. When available, users must be able to select and hear audio description synchronised with the video.
 
@@ -161,17 +161,17 @@ Clause 7, however, has no WCAG equivalent. These requirements are unique to medi
 
 7.2.3 (Preservation of Audio Description): Like captions, audio description tracks must survive the delivery chain and remain available to users.
 
-**7.3 — User Controls for Captions and Audio Description**
+**7.3: User Controls for Captions and Audio Description**
 
-Controls for captions and audio description must be at the same level as primary playback controls. Users should not need to navigate through deep menus to find accessibility features — they should be as prominent and accessible as play, pause, and volume.
+Controls for captions and audio description must be at the same level as primary playback controls. Users should not need to navigate through deep menus to find accessibility features, they should be as prominent and accessible as play, pause, and volume.
 
-**7.4 — Player Controls Accessibility**
+**Player controls**
 
-All player controls must meet accessibility standards: proper ARIA labelling (7.4.1), visible focus indicators (7.4.2), sufficient colour contrast (7.4.3), and adequate touch target sizes (7.4.4).`
+Clause 7 stops at 7.3. Player buttons are web content and fall under Clause 9: accessible names (WCAG 4.1.2), visible focus (2.4.7), contrast (1.4.11) and target size (2.5.8, in WCAG 2.2). EAA Checker reports these as its own player checks, not as clauses of the standard.`
       },
       {
-        heading: 'Clause 9: Web Content (WCAG 2.2 AA)',
-        content: `Clause 9 requires all web content to meet WCAG 2.2 Level AA. For streaming services, this applies to every page: the homepage, browse/search interfaces, account management, subscription flows, and the video player page itself. Key areas include:
+        heading: 'Clause 9: Web Content (WCAG AA)',
+        content: `Clause 9 requires all web content to meet WCAG at Level AA: WCAG 2.1 in V3.2.1 and WCAG 2.2 in V4.1.1. For streaming services, this applies to every page: the homepage, browse/search interfaces, account management, subscription flows, and the video player page itself. Key areas include:
 
 **Perceivable (1.x)**: All non-text content needs text alternatives. Colour cannot be the sole means of conveying information. Text must have 4.5:1 contrast ratio. Content must reflow at 320px width without horizontal scrolling.
 
@@ -193,14 +193,14 @@ Automated tools can reliably detect approximately 30-40% of WCAG violations. For
 
 **Common Issues**: Caption tracks present in the source but missing from manifests (encoding pipeline strips them). Audio description tracks with incorrect language tags. Missing CHARACTERISTICS attributes that prevent assistive technology from identifying accessibility tracks.
 
-EAA Stream Checker intercepts HLS and DASH manifests during scanning and parses them to verify the presence and correct signalling of subtitle and audio description tracks.`
+EAA Checker intercepts HLS and DASH manifests during scanning and parses them to verify the presence and correct signalling of subtitle and audio description tracks.`
       },
       {
         heading: 'Testing EN 301 549 Compliance',
         content: `Testing EN 301 549 for streaming services requires a combination of automated and manual methods:
 
-**Automated testing (what EAA Stream Checker does)**:
-- WCAG 2.2 AA audit using axe-core (covers all of Clause 9)
+**Automated testing (what EAA Checker does)**:
+- WCAG AA rules from axe-core (the part of Clause 9 that can be automated)
 - Video player detection and control accessibility testing
 - HLS/DASH manifest interception and parsing
 - Caption file download and quality analysis
@@ -216,7 +216,7 @@ EAA Stream Checker intercepts HLS and DASH manifests during scanning and parses 
 - Multi-device testing (native apps, smart TVs)
 - User testing with assistive technology users
 
-The recommended approach is to use automated testing as a baseline screening tool — catching the majority of issues quickly and cheaply — then focus manual testing effort on the areas that automation cannot fully assess.`
+The recommended approach is to use automated testing as a baseline screening tool, catching the majority of issues quickly and cheaply, then focus manual testing effort on the areas that automation cannot fully assess.`
       }
     ],
     relatedSlugs: ['eaa-streaming-compliance', 'hls-accessibility', 'audio-description-eaa']
@@ -225,7 +225,7 @@ The recommended approach is to use automated testing as a baseline screening too
   {
     slug: 'hls-accessibility',
     title: 'HLS Accessibility: Making HTTP Live Streaming Compliant',
-    metaTitle: 'HLS Accessibility Compliance — Captions, Audio Description & EN 301 549',
+    metaTitle: 'HLS Accessibility Compliance: Captions, Audio Description & EN 301 549',
     metaDescription: 'How to make HLS streams accessible and EAA compliant. Configure subtitle tracks, audio description, manifest signalling, and adaptive bitrate accessibility for EN 301 549 compliance.',
     intro: 'HTTP Live Streaming (HLS) is the dominant streaming protocol, used by most major platforms and CDNs. Making your HLS streams accessible and compliant with EN 301 549 requires specific configuration at the manifest, encoding, and player levels. This guide covers everything you need to know about HLS accessibility.',
     sections: [
@@ -293,7 +293,7 @@ Both variants reference the same "subs" and "audio" groups, ensuring accessibili
       },
       {
         heading: 'Testing HLS Accessibility',
-        content: `EAA Stream Checker intercepts HLS manifests during page scanning and analyses them for accessibility compliance. The automated checks include:
+        content: `EAA Checker intercepts HLS manifests during page scanning and analyses them for accessibility compliance. The automated checks include:
 
 - **Subtitle track detection**: Verifies #EXT-X-MEDIA tags with TYPE=SUBTITLES exist
 - **Audio description detection**: Checks for CHARACTERISTICS="public.accessibility.describes-video" on audio tracks
@@ -301,7 +301,7 @@ Both variants reference the same "subs" and "audio" groups, ensuring accessibili
 - **Caption file analysis**: Downloads and parses WebVTT/SRT files to check timestamp quality
 - **Language coverage**: Reports all available subtitle and audio languages
 
-To test your HLS streams, paste your streaming service URL into EAA Stream Checker. The tool loads the page in a real browser, intercepts network requests to find HLS manifests, and analyses them for EN 301 549 compliance.
+To test your HLS streams, paste your streaming service URL into EAA Checker. The tool loads the page in a real browser, intercepts network requests to find HLS manifests, and analyses them for EN 301 549 compliance.
 
 For manual verification, you can also inspect manifests directly:
 1. Open your streaming page in a browser
@@ -317,7 +317,7 @@ For manual verification, you can also inspect manifests directly:
   {
     slug: 'eaa-fines',
     title: 'EAA Fines and Penalties: What Non-Compliance Costs',
-    metaTitle: 'EAA Fines & Penalties by Country — European Accessibility Act Enforcement 2026',
+    metaTitle: 'EAA Fines & Penalties by Country: European Accessibility Act Enforcement 2026',
     metaDescription: 'European Accessibility Act fines and penalties by EU member state. Learn what non-compliance costs for streaming services, enforcement timelines, and how to avoid penalties with compliance auditing.',
     intro: 'The European Accessibility Act requires member states to establish "effective, proportionate, and dissuasive" penalties for non-compliance. With the enforcement deadline passed in June 2025, market surveillance authorities across Europe are now actively processing complaints and conducting inspections. This guide details the penalty frameworks across major EU markets.',
     sections: [
@@ -342,7 +342,7 @@ Market surveillance authorities can act on their own initiative or in response t
       },
       {
         heading: 'Penalties by Country',
-        content: `**Germany** (BFSG — Barrierefreiheitsstärkungsgesetz)
+        content: `**Germany** (BFSG, Barrierefreiheitsstärkungsgesetz)
 Market surveillance: Bundesnetzagentur
 Fines: Up to €100,000 per violation. Repeated violations or failure to comply with corrective orders can result in higher penalties. Germany's enforcement has been among the most active in the EU.
 
@@ -352,7 +352,7 @@ Fines: Up to €50,000 per violation, rising to €100,000 for repeat offences. 
 
 **Italy** (Decreto Legislativo)
 Authority: AgID
-Fines: €5,000 to €40,000 per violation. Italy has a structured escalation approach — initial warnings, then corrective orders, then fines.
+Fines: €5,000 to €40,000 per violation. Italy has a structured escalation approach, initial warnings, then corrective orders, then fines.
 
 **Spain** (Real Decreto Legislativo)
 Authority: Multiple (national + regional)
@@ -386,11 +386,11 @@ Fines: On conviction, fines up to €65,000 and/or imprisonment up to 18 months 
 
 **Market access restrictions**: In serious cases, authorities can restrict or withdraw non-compliant services from the market entirely. This is the nuclear option, but it exists in the legislation.
 
-**Competitive disadvantage**: As awareness grows, consumers — particularly those with disabilities and their families — will increasingly choose accessible services. Accessibility is becoming a market differentiator.`
+**Competitive disadvantage**: As awareness grows, consumers, particularly those with disabilities and their families, will increasingly choose accessible services. Accessibility is becoming a market differentiator.`
       },
       {
         heading: 'The Transition Period',
-        content: `The EAA includes a transition period for services that were already in use before 28 June 2025. These services have until 28 June 2030 to achieve full compliance. However, this transition applies only to existing services — any new service launched after June 2025, or any significant update to an existing service, must comply immediately.
+        content: `The EAA includes a transition period for services that were already in use before 28 June 2025. These services have until 28 June 2030 to achieve full compliance. However, this transition applies only to existing services, any new service launched after June 2025, or any significant update to an existing service, must comply immediately.
 
 Key points about the transition:
 - The transition applies to the service as it existed on 28 June 2025
@@ -405,19 +405,19 @@ In practice, most streaming services undergo frequent updates and redesigns, whi
         heading: 'How to Protect Your Service',
         content: `The most cost-effective approach to avoiding EAA penalties is proactive compliance:
 
-1. **Baseline assessment**: Use EAA Stream Checker to scan your streaming service and get an instant compliance score with EN 301 549 clause mapping.
+1. **Baseline assessment**: Use EAA Checker to scan your streaming service and get a list of failed checks, each one cited to its EN 301 549 clause.
 
 2. **Remediation plan**: Address identified violations, prioritising critical issues (missing captions, keyboard traps, missing ARIA labels).
 
-3. **Continuous monitoring**: Set up regular rescans to catch regressions. Streaming services change frequently — new deployments can introduce accessibility issues.
+3. **Continuous monitoring**: Set up regular rescans to catch regressions. Streaming services change frequently, new deployments can introduce accessibility issues.
 
-4. **Document compliance**: Export VPAT 2.5 EU Edition reports to demonstrate your compliance efforts. This documentation can be valuable evidence if a complaint is filed.
+4. **Document compliance**: Export a conformance report in VPAT structure to demonstrate your compliance efforts. This documentation can be valuable evidence if a complaint is filed.
 
 5. **Accessibility statement**: Publish an accessibility statement on your service describing your compliance status, known issues, and contact information for accessibility feedback.
 
 6. **Staff training**: Ensure developers, designers, and content producers understand accessibility requirements. Prevention is always cheaper than remediation.
 
-The cost of a compliance programme is a fraction of potential fines — let alone the reputational and legal costs of enforcement action. A single scan with EAA Stream Checker takes 30 seconds and provides a comprehensive starting point.`
+The cost of a compliance programme is a fraction of potential fines, let alone the reputational and legal costs of enforcement action. A single scan with EAA Checker takes about a minute and gives you a starting point.`
       }
     ],
     relatedSlugs: ['eaa-streaming-compliance', 'en-301-549-streaming', 'subtitles-captions-eaa']
@@ -426,9 +426,9 @@ The cost of a compliance programme is a fraction of potential fines — let alon
   {
     slug: 'subtitles-captions-eaa',
     title: 'Subtitle and Caption Requirements Under the EAA',
-    metaTitle: 'EAA Subtitle & Caption Requirements — EN 301 549 Compliance Guide',
+    metaTitle: 'EAA Subtitle & Caption Requirements: EN 301 549 Compliance Guide',
     metaDescription: 'Complete guide to subtitle and caption requirements under the European Accessibility Act. EN 301 549 Clause 7.1 obligations, WebVTT/TTML standards, synchronisation, customisation, and automated testing.',
-    intro: 'Captions and subtitles are the most visible accessibility feature of any streaming service — and the most commonly tested by enforcement authorities. The European Accessibility Act, through EN 301 549 Clause 7.1, establishes detailed requirements for caption provision, synchronisation, preservation, customisation, and live delivery. This guide covers everything streaming providers need to know.',
+    intro: 'Captions and subtitles are the most visible accessibility feature of any streaming service, and the most commonly tested by enforcement authorities. The European Accessibility Act, through EN 301 549 Clause 7.1, establishes detailed requirements for caption provision, synchronisation, preservation, customisation, and live delivery. This guide covers everything streaming providers need to know.',
     sections: [
       {
         heading: 'Captions vs Subtitles: What the EAA Requires',
@@ -440,21 +440,21 @@ The cost of a compliance programme is a fraction of potential fines — let alon
 
 The EAA requires both types where applicable. For content in the service's primary language, SDH captions are required to serve deaf and hard-of-hearing users. For multilingual services, translation subtitles serve users who speak different languages.
 
-The key requirement is that captions must be provided for all pre-recorded content with audio. "All content" means not just main programming — it includes trailers, previews, bonus content, and any other video content on the platform.`
+The key requirement is that captions must be provided for all pre-recorded content with audio. "All content" means not just main programming, it includes trailers, previews, bonus content, and any other video content on the platform.`
       },
       {
         heading: 'EN 301 549 Clause 7.1 Explained',
         content: `Clause 7.1 of EN 301 549 establishes five specific requirements for captions:
 
-**7.1.1 — Captioning Playback**: The player must support caption display. This means the player needs a built-in caption rendering engine or support for external caption tracks. At minimum, the player must handle WebVTT format, which is the standard for web-based video.
+**7.1.1: Captioning Playback**: The player must support caption display. This means the player needs a built-in caption rendering engine or support for external caption tracks. At minimum, the player must handle WebVTT format, which is the standard for web-based video.
 
-**7.1.2 — Captioning Synchronisation**: Captions must be synchronised with the audio content. For pre-recorded content, this means timestamps must align with the spoken words within acceptable tolerances (generally within 100ms). Poor synchronisation — captions appearing too early or too late — undermines their usefulness.
+**7.1.2: Captioning Synchronisation**: Captions must be synchronised with the audio content. For pre-recorded content, this means timestamps must align with the spoken words within acceptable tolerances (generally within 100ms). Poor synchronisation, captions appearing too early or too late, undermines their usefulness.
 
-**7.1.3 — Preservation of Captioning**: Captions must survive the content delivery chain. If captions exist at the source (in the origin server or CMS), they must be delivered to the end user. This is a common failure point: encoding pipelines, CDN configurations, or manifest generators may strip caption tracks during processing.
+**7.1.3: Preservation of Captioning**: Captions must survive the content delivery chain. If captions exist at the source (in the origin server or CMS), they must be delivered to the end user. This is a common failure point: encoding pipelines, CDN configurations, or manifest generators may strip caption tracks during processing.
 
-**7.1.4 — Captioning Characteristics**: Users must be able to customise caption presentation. At minimum: font size, foreground colour, background colour/opacity. Advanced customisation includes font family, text edge style, and window colour. This ensures captions are readable for users with different visual needs.
+**7.1.4: Captioning Characteristics**: Users must be able to customise caption presentation. At minimum: font size, foreground colour, background colour/opacity. Advanced customisation includes font family, text edge style, and window colour. This ensures captions are readable for users with different visual needs.
 
-**7.1.5 — Spoken Subtitles / Live Captions**: Live content requires real-time captioning. This may use human captioners (highest quality), automated speech recognition (ASR), or a hybrid approach. The key requirement is that captions are available during the live broadcast, not just after the fact.`
+**7.1.5: Spoken Subtitles**: Where subtitles are shown, the player should be able to read them aloud for viewers who cannot read them. Captions for live content are not part of Clause 7.1. They are required by WCAG 1.2.4, which Clause 9 carries. See the next sections.`
       },
       {
         heading: 'Caption File Formats and Quality',
@@ -468,7 +468,7 @@ The key requirement is that captions must be provided for all pre-recorded conte
 
 **CEA-608/708**: Legacy broadcast caption formats. Relevant for services that restream broadcast content.
 
-**Caption quality metrics that EAA Stream Checker verifies**:
+**Caption quality metrics that EAA Checker verifies**:
 - Timestamp accuracy: No negative durations, no overlapping cues
 - Sequence integrity: Cues in chronological order
 - Coverage: No excessive gaps between cues (indicating missing captions)
@@ -477,7 +477,7 @@ The key requirement is that captions must be provided for all pre-recorded conte
       },
       {
         heading: 'Caption Customisation Requirements',
-        content: `EN 301 549 clause 7.1.4 requires user control over caption presentation. This is about more than offering on/off toggle — users must be able to adjust how captions look.
+        content: `EN 301 549 clause 7.1.4 requires user control over caption presentation. This is about more than offering on/off toggle, users must be able to adjust how captions look.
 
 **Minimum required customisation**:
 - Font size (at least small/medium/large options)
@@ -492,11 +492,11 @@ The key requirement is that captions must be provided for all pre-recorded conte
 
 Many video players support these natively (Video.js with caption settings, JW Player, Bitmovin). Custom players may need additional development to implement caption customisation controls.
 
-The customisation UI itself must be accessible — keyboard operable, with proper ARIA labels, sufficient contrast, and logical focus order. This creates a recursive requirement: the controls for making captions accessible must themselves be accessible.`
+The customisation UI itself must be accessible, keyboard operable, with proper ARIA labels, sufficient contrast, and logical focus order. This creates a recursive requirement: the controls for making captions accessible must themselves be accessible.`
       },
       {
         heading: 'Live Captioning',
-        content: `Live streaming presents unique caption challenges. EN 301 549 clause 7.1.5 requires that live content with audio provides real-time captions. Options include:
+        content: `Live streaming presents unique caption challenges. WCAG 1.2.4, which EN 301 549 carries in Clause 9, requires that live content with audio provides real-time captions. Options include:
 
 **Human captioners (CART/stenographers)**: Highest accuracy (98%+). A trained professional transcribes speech in real-time. Best for news, live events, and content where accuracy is critical. Cost: higher per hour, but highest quality.
 
@@ -504,13 +504,13 @@ The customisation UI itself must be accessible — keyboard operable, with prope
 
 **Hybrid approach**: ASR with human correction in real-time. Offers a balance of speed, accuracy, and cost. Becoming the standard for many live streaming services.
 
-**Technical implementation**: Live captions are typically delivered as WebVTT segments synchronised with the live stream. In HLS, this means segmented WebVTT playlists that update as new caption segments become available. The latency between speech and caption display should be minimised — typically 2-5 seconds for human captioners, near-real-time for ASR.
+**Technical implementation**: Live captions are typically delivered as WebVTT segments synchronised with the live stream. In HLS, this means segmented WebVTT playlists that update as new caption segments become available. The latency between speech and caption display should be minimised, typically 2-5 seconds for human captioners, near-real-time for ASR.
 
-EAA Stream Checker detects live streams (via manifest analysis and page indicators) and checks whether real-time caption tracks are being delivered.`
+EAA Checker detects live streams (via manifest analysis and page indicators) and checks whether real-time caption tracks are being delivered.`
       },
       {
         heading: 'Testing Caption Compliance',
-        content: `EAA Stream Checker automates caption compliance testing across multiple dimensions:
+        content: `EAA Checker automates caption compliance testing across multiple dimensions:
 
 1. **Detection**: Finds caption tracks in the DOM, HLS/DASH manifests, and player APIs. Detects whether captions are present at all.
 
@@ -529,7 +529,7 @@ EAA Stream Checker detects live streams (via manifest analysis and page indicato
 
 6. **Preservation**: Verifies captions are available across all quality levels in adaptive bitrate streams.
 
-To test your captions, scan your streaming URL with EAA Stream Checker. The report will show exactly which EN 301 549 Clause 7.1 requirements pass, fail, or need manual review — with evidence and remediation guidance for each finding.`
+To test your captions, scan your streaming URL with EAA Checker. The report will show exactly which EN 301 549 Clause 7.1 requirements pass, fail, or need manual review, with evidence and remediation guidance for each finding.`
       }
     ],
     relatedSlugs: ['eaa-streaming-compliance', 'hls-accessibility', 'audio-description-eaa']
@@ -538,7 +538,7 @@ To test your captions, scan your streaming URL with EAA Stream Checker. The repo
   {
     slug: 'audio-description-eaa',
     title: 'Audio Description Requirements Under the European Accessibility Act',
-    metaTitle: 'Audio Description Requirements — EAA & EN 301 549 Compliance Guide',
+    metaTitle: 'Audio Description Requirements: EAA & EN 301 549 Compliance Guide',
     metaDescription: 'Guide to audio description requirements under the European Accessibility Act. EN 301 549 Clause 7.2 obligations, HLS/DASH implementation, testing tools, and compliance verification for streaming services.',
     intro: 'Audio description (AD) provides a narrated description of important visual information in video content, enabling blind and low-vision users to understand what is happening on screen. The European Accessibility Act, through EN 301 549 Clause 7.2, requires streaming services to support audio description. This guide explains the requirements, implementation options, and how to verify compliance.',
     sections: [
@@ -554,23 +554,23 @@ To test your captions, scan your streaming URL with EAA Stream Checker. The repo
 
 Audio description is distinct from subtitles/captions. While captions make the audio accessible to deaf and hard-of-hearing users, audio description makes the visual content accessible to blind and low-vision users. Together, they ensure the complete audiovisual experience is accessible.
 
-According to the European Blind Union, approximately 30 million people in Europe are blind or have a visual impairment. Audio description is not a niche feature — it serves a significant and growing user base.`
+According to the European Blind Union, approximately 30 million people in Europe are blind or have a visual impairment. Audio description is not a niche feature, it serves a significant and growing user base.`
       },
       {
         heading: 'EN 301 549 Clause 7.2 Requirements',
         content: `Clause 7.2 establishes three requirements for audio description:
 
-**7.2.1 — Audio Description Playback**: The platform must support playback of audio description when it is provided with the content. This means the player must be able to select and play an alternative audio track that contains audio description.
+**7.2.1: Audio Description Playback**: The platform must support playback of audio description when it is provided with the content. This means the player must be able to select and play an alternative audio track that contains audio description.
 
-This requirement is about player capability — the player must support AD tracks. If content has AD available, the user must be able to access it. The player needs a UI mechanism (typically an audio track selector or a dedicated AD toggle button) to let users enable audio description.
+This requirement is about player capability, the player must support AD tracks. If content has AD available, the user must be able to access it. The player needs a UI mechanism (typically an audio track selector or a dedicated AD toggle button) to let users enable audio description.
 
-**7.2.2 — Audio Description Synchronisation**: The audio description must be synchronised with the video content. AD narration should align with the visual content it describes, fitting into natural pauses in dialogue.
+**7.2.2: Audio Description Synchronisation**: The audio description must be synchronised with the video content. AD narration should align with the visual content it describes, fitting into natural pauses in dialogue.
 
 For pre-recorded content, this means the AD track must be timed to match the video. For extended audio description (where the video pauses to allow longer descriptions), the player must support this playback mode if the content provides it.
 
-**7.2.3 — Preservation of Audio Description**: Audio description tracks must be preserved through the content delivery chain. If AD is available at the source, it must be delivered to the end user.
+**7.2.3: Preservation of Audio Description**: Audio description tracks must be preserved through the content delivery chain. If AD is available at the source, it must be delivered to the end user.
 
-This is the same principle as caption preservation (7.1.3). Encoding, transcoding, CDN delivery, and manifest generation must not strip or lose audio description tracks. This is a common compliance failure — AD tracks exist at the origin but are not included in the streaming manifest.`
+This is the same principle as caption preservation (7.1.3). Encoding, transcoding, CDN delivery, and manifest generation must not strip or lose audio description tracks. This is a common compliance failure, AD tracks exist at the origin but are not included in the streaming manifest.`
       },
       {
         heading: 'Implementing Audio Description in Streaming',
@@ -606,19 +606,19 @@ Disadvantages: Disrupts viewing flow, requires specialised player support.
         heading: 'Content Creation and Prioritisation',
         content: `Creating audio description is a content production process that requires skilled writers and voice artists. For streaming services with large content libraries, describing every piece of content immediately may not be feasible. A practical prioritisation approach:
 
-**Priority 1 — New original content**: All new content produced by or for the service should include audio description from launch. Building AD into the production workflow is far more cost-effective than retrofitting.
+**Priority 1: New original content**: All new content produced by or for the service should include audio description from launch. Building AD into the production workflow is far more cost-effective than retrofitting.
 
-**Priority 2 — Most popular content**: The titles with the highest viewership numbers should be described first. This maximises the impact of your AD investment.
+**Priority 2: Most popular content**: The titles with the highest viewership numbers should be described first. This maximises the impact of your AD investment.
 
-**Priority 3 — Content already described in other markets**: If a title has AD available in another language or territory, it may be possible to adapt or re-record rather than starting from scratch.
+**Priority 3: Content already described in other markets**: If a title has AD available in another language or territory, it may be possible to adapt or re-record rather than starting from scratch.
 
-**Priority 4 — Catalogue backfill**: Systematically work through the remaining catalogue, prioritising by viewership and genre (scripted content typically benefits more from AD than talk shows or news).
+**Priority 4: Catalogue backfill**: Systematically work through the remaining catalogue, prioritising by viewership and genre (scripted content typically benefits more from AD than talk shows or news).
 
-The EAA does not specify a percentage of content that must have AD — it requires that the platform supports AD playback and that AD is provided where available. However, a good-faith effort to expand AD coverage demonstrates compliance commitment and reduces enforcement risk.`
+The EAA does not specify a percentage of content that must have AD, it requires that the platform supports AD playback and that AD is provided where available. However, a good-faith effort to expand AD coverage demonstrates compliance commitment and reduces enforcement risk.`
       },
       {
         heading: 'Testing Audio Description Compliance',
-        content: `EAA Stream Checker automates audio description compliance testing at the technical level:
+        content: `EAA Checker automates audio description compliance testing at the technical level:
 
 **What the tool checks**:
 - Presence of audio description tracks in the DOM (HTML5 audio track elements)
@@ -635,9 +635,9 @@ The EAA does not specify a percentage of content that must have AD — it requir
 - Voice quality and clarity of the narration
 - Consistency of description style across content
 
-The automated checks verify the technical delivery infrastructure — that AD tracks exist, are properly signalled, and are accessible through the player. Manual review is needed to assess the quality and completeness of the descriptions themselves.
+The automated checks verify the technical delivery infrastructure, that AD tracks exist, are properly signalled, and are accessible through the player. Manual review is needed to assess the quality and completeness of the descriptions themselves.
 
-To test your service, paste your streaming URL into EAA Stream Checker. The EN 301 549 Clause 7.2 section of the report will show exactly what was detected, what's missing, and what needs manual review.`
+To test your service, paste your streaming URL into EAA Checker. The EN 301 549 Clause 7.2 section of the report will show exactly what was detected, what's missing, and what needs manual review.`
       }
     ],
     relatedSlugs: ['eaa-streaming-compliance', 'subtitles-captions-eaa', 'en-301-549-streaming']

@@ -25,8 +25,8 @@ async function checkDomTracks(page: Page): Promise<DomTrackInfo[]> {
       return `${buildSelector(parent)} > ${tag}`;
     };
 
-    document
-      .querySelectorAll('track[kind="captions"], track[kind="subtitles"]')
+    window
+      .__eaaDeepAll('track[kind="captions"], track[kind="subtitles"]')
       .forEach((trackEl) => {
         const track = trackEl as HTMLTrackElement;
         const parent = track.closest('video, audio');
@@ -52,7 +52,7 @@ async function checkPlayerApiTracks(page: Page): Promise<PlayerApiTrackInfo[]> {
     }> = [];
 
     // Check HTMLMediaElement textTracks API
-    document.querySelectorAll('video, audio').forEach((el) => {
+    window.__eaaDeepAll('video, audio').forEach((el) => {
       const mediaEl = el as HTMLVideoElement | HTMLAudioElement;
       if (mediaEl.textTracks) {
         for (let i = 0; i < mediaEl.textTracks.length; i++) {

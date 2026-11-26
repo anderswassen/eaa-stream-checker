@@ -1,584 +1,537 @@
-import { useEffect, useState, useRef } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import type { ScanReport, Clause, Finding } from '../types/report';
-import { getReport, getScore, getComparison } from '../api/client';
-import type { ScoreResponse, ComparisonResponse } from '../api/client';
-import { ClauseSection } from '../components/ClauseSection';
-import { ScoreGauge } from '../components/ScoreGauge';
-import { RadarChart } from '../components/RadarChart';
-import { FilterBar } from '../components/FilterBar';
-import { ReportTOC } from '../components/ReportTOC';
+import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { Link, useParams } from 'react-router-dom';
+import type { Clause, ClauseStatus, Finding, ReportTrend, ScanReport } from '../types/report';
+import { getComparison, getReport, getTrend } from '../api/client';
+import type { ClauseChangeKind, ComparisonResponse } from '../api/client';
+import { useAdmin } from '../contexts/admin';
+import {
+  GROUP_LABEL,
+  GROUP_ORDER,
+  bySeverity,
+  checkAnchor,
+  formatDate,
+  formatDateTime,
+  formatDuration,
+  hostOf,
+  plural,
+  referenceLabel,
+  worstSeverity,
+} from '../lib/report';
+import { suggestionFor } from '../lib/suggestions';
 import { SEO } from '../components/SEO';
-import { exportPdf } from '../utils/pdfExport';
-import { exportVpat } from '../utils/vpatExport';
-import { exportAccessibilityStatement } from '../utils/statementExport';
+import { CheckMatrix } from '../components/CheckMatrix';
+import { ChangeBadge, ClauseSection } from '../components/ClauseSection';
+import { FilterBar } from '../components/FilterBar';
+import { Findings } from '../components/Findings';
+import { CodeExample } from '../components/FixSuggestion';
+import { ReviewChecklist } from '../components/ReviewChecklist';
 
-const overallLabels: Record<ScanReport['summary']['overallStatus'], string> = {
-  compliant: 'Compliant',
-  non_compliant: 'Non-Compliant',
-  partially_compliant: 'Partially Compliant',
+const START_HERE_LIMIT = 6;
+
+const TREND_LABEL: Record<ReportTrend['trend'], string> = {
+  improving: 'Improving',
+  declining: 'Declining',
+  stable: 'Unchanged',
+  insufficient_data: 'Too few scans to tell',
 };
 
-const overallStyles: Record<ScanReport['summary']['overallStatus'], string> = {
-  compliant: 'bg-green-500/10 text-green-400 ring-green-500/20',
-  non_compliant: 'bg-red-500/10 text-red-400 ring-red-500/20',
-  partially_compliant: 'bg-yellow-500/10 text-yellow-400 ring-yellow-500/20',
-};
+type LoadState =
+  | { id: string; report: ScanReport; error?: undefined }
+  | { id: string; report?: undefined; error: string };
 
-function computeScore(summary: ScanReport['summary']): number {
-  if (summary.totalChecks === 0) return 0;
-  return Math.round((summary.passed / summary.totalChecks) * 100);
+function verdictSub(report: ScanReport, failed: Clause[]): string {
+  const { summary } = report;
+  if (summary.verdict === 'no_failures_found') {
+    const parts: string[] = [];
+    if (summary.needsReview > 0) {
+      parts.push(`${summary.needsReview} ${plural(summary.needsReview, 'item still needs', 'items still need')} a person`);
+    }
+    if (summary.notTested > 0) {
+      parts.push(`${summary.notTested} ${plural(summary.notTested, 'was', 'were')} not tested`);
+    }
+    const open = parts.length > 0 ? `${parts.join(' and ')}. ` : '';
+    return `${open}An automated scan cannot show that a service meets the law.`;
+  }
+  const inVideo = failed.filter((c) => c.category === 'video').length;
+  const first = failed[0];
+  const where =
+    inVideo === 0
+      ? 'All of them are on the web page.'
+      : inVideo === failed.length
+        ? 'All of them are in the video and player checks.'
+        : `${inVideo} of them ${plural(inVideo, 'is', 'are')} in the video and player checks.`;
+  return first ? `${where} Start with: ${first.title}.` : where;
 }
-
-const stagger = {
-  hidden: {},
-  show: { transition: { staggerChildren: 0.1 } },
-};
-const fadeUp = {
-  hidden: { opacity: 0, y: 16 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.4 } },
-};
 
 export function ReportPage() {
   const { id } = useParams<{ id: string }>();
-  const [report, setReport] = useState<ScanReport | null>(null);
-  const [error, setError] = useState('');
-  const [exportingPdf, setExportingPdf] = useState(false);
-  const [exportingVpat, setExportingVpat] = useState(false);
-  const [exportingStatement, setExportingStatement] = useState(false);
-  const [revealed, setRevealed] = useState(false);
-  const [scoreData, setScoreData] = useState<ScoreResponse | null>(null);
-  const [comparison, setComparison] = useState<ComparisonResponse | null>(null);
+  const admin = useAdmin();
+  const [load, setLoad] = useState<LoadState | null>(null);
+  const [trend, setTrend] = useState<{ id: string; data: ReportTrend } | null>(null);
+  const [comparison, setComparison] = useState<{ id: string; data: ComparisonResponse } | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
-  // Filter state
-  const [statusFilter, setStatusFilter] = useState<Set<Clause['status']>>(new Set());
+  const [statusFilter, setStatusFilter] = useState<Set<ClauseStatus>>(new Set());
   const [severityFilter, setSeverityFilter] = useState<Set<Finding['severity']>>(new Set());
   const [categoryFilter, setCategoryFilter] = useState<Set<Clause['category']>>(new Set());
+  const [openIds, setOpenIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!id) return;
-    getReport(id)
-      .then(setReport)
-      .catch(() => setError('Failed to load report.'));
+    let cancelled = false;
+    getReport(id).then(
+      (report) => {
+        if (!cancelled) setLoad({ id, report });
+      },
+      () => {
+        if (!cancelled) setLoad({ id, error: 'The report could not be loaded. It may have expired, or the address is wrong.' });
+      },
+    );
+    getTrend(id).then(
+      (data) => {
+        if (!cancelled) setTrend({ id, data });
+      },
+      () => {},
+    );
+    getComparison(id).then(
+      (data) => {
+        if (!cancelled) setComparison({ id, data });
+      },
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
   }, [id]);
 
-  // Fetch historical score data and comparison when report loads
-  useEffect(() => {
-    if (!report) return;
-    getScore(report.url).then(setScoreData).catch(() => {});
-    getComparison(report.id).then(setComparison).catch(() => {});
-  }, [report]);
+  const current = load && load.id === id ? load : null;
+  const report = current?.report;
+  const reportId = report?.id;
 
   useEffect(() => {
-    if (report) {
-      headingRef.current?.focus();
-      // Trigger cascade reveal after score gauge animation
-      const timer = setTimeout(() => setRevealed(true), 800);
-      return () => clearTimeout(timer);
-    }
-  }, [report]);
+    if (reportId) headingRef.current?.focus({ preventScroll: true });
+  }, [reportId]);
 
-  if (error) {
+  if (current?.error) {
     return (
-      <main id="main-content" className="flex-1 flex items-center justify-center px-4">
-        <div role="alert" className="text-center space-y-4">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-red-500/10">
-            <svg className="h-7 w-7 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" />
-            </svg>
-          </div>
-          <p className="text-red-400 text-lg">{error}</p>
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2 text-brand-400 hover:text-brand-300 transition-colors focus:outline-2 focus:outline-offset-2 focus:outline-brand-400"
-          >
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-            </svg>
-            Back to scan
-          </Link>
-        </div>
+      <main id="main-content" className="wrap center-page">
+        <SEO title="Report not available" description="This report could not be loaded." path={`/report/${id}`} noindex />
+        <h1 className="h1-page">Report not available</h1>
+        <p role="alert" className="lede">
+          {current.error}
+        </p>
+        <Link to="/" className="btn btn-primary btn-lg">
+          Run a new check
+        </Link>
       </main>
     );
   }
 
   if (!report) {
     return (
-      <main id="main-content" className="flex-1 flex items-center justify-center px-4">
-        <div role="status" aria-live="polite" className="text-center space-y-3">
-          <div className="relative mx-auto h-12 w-12">
-            <div className="absolute inset-0 rounded-full bg-brand-500/20 pulse-ring" />
-            <div className="absolute inset-0 flex items-center justify-center">
-              <div className="h-6 w-6 rounded-full bg-gradient-to-br from-brand-400 to-cyan-400" />
-            </div>
-          </div>
-          <p className="text-slate-400">Loading report...</p>
-        </div>
+      <main id="main-content" className="wrap center-page">
+        <p role="status" className="lede">
+          Loading the report.
+        </p>
       </main>
     );
   }
 
-  const score = computeScore(report.summary);
+  const { summary, framework } = report;
+  const host = hostOf(report.url);
+  const trendData = trend && trend.id === id ? trend.data : null;
+  const cmp = comparison && comparison.id === id ? comparison.data : null;
 
-  // Apply filters
-  const filteredClauses = report.clauses.filter((c) => {
+  const changeMap = new Map<string, ClauseChangeKind>();
+  if (cmp?.hasPrevious) {
+    for (const c of cmp.changes) changeMap.set(c.clauseId, c.change);
+  }
+
+  const failed = report.clauses.filter((c) => c.status === 'fail').sort(bySeverity);
+  const startHere = failed.slice(0, START_HERE_LIMIT);
+  const forPerson = report.clauses.filter((c) => c.status === 'needs_review' || c.status === 'not_tested');
+
+  const filtered = report.clauses.filter((c) => {
     if (statusFilter.size > 0 && !statusFilter.has(c.status)) return false;
     if (categoryFilter.size > 0 && !categoryFilter.has(c.category)) return false;
     if (severityFilter.size > 0) {
-      // Severity filter only applies to non-pass clauses (actual issues)
-      if (c.status === 'pass' || c.status === 'not_applicable') return false;
-      const hasSeverity = c.findings.some((f) => severityFilter.has(f.severity));
-      if (!hasSeverity && c.findings.length > 0) return false;
-      if (c.findings.length === 0 && !severityFilter.has('minor')) return false;
+      if (c.status !== 'fail' && c.status !== 'needs_review') return false;
+      if (!c.findings.some((f) => severityFilter.has(f.severity))) return false;
     }
     return true;
   });
 
-  // Build change map from comparison data
-  const changeMap = new Map<string, 'regression' | 'fixed' | 'new_issue'>();
-  if (comparison?.hasPrevious) {
-    for (const c of comparison.changes) {
-      changeMap.set(c.clauseId, c.change);
-    }
+  const previousDate = cmp?.previousScanDate ?? trendData?.previousScanDate ?? null;
+  const pageCount = report.pagesScanned?.length ?? 1;
+  const hasChanges = Boolean(cmp?.hasPrevious && cmp.changes.length > 0);
+  const hasTrend = Boolean(trendData && trendData.scanCount > 1);
+  const urlHasPath = report.url.replace(/^https?:\/\//, '').replace(/\/$/, '') !== host;
+
+  function toggleOpen(clauseId: string) {
+    setOpenIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(clauseId)) next.delete(clauseId);
+      else next.add(clauseId);
+      return next;
+    });
   }
 
-  const videoClauses = filteredClauses.filter((c) => c.category === 'video');
-  const webClauses = filteredClauses.filter((c) => c.category === 'web_content');
-  const scannedDate = new Date(report.scannedAt).toLocaleDateString('en-GB', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  /** Open a check in the full list, make sure no filter hides it, and move there. */
+  function jumpTo(clauseId: string) {
+    flushSync(() => {
+      setStatusFilter(new Set());
+      setSeverityFilter(new Set());
+      setCategoryFilter(new Set());
+      setOpenIds((prev) => new Set(prev).add(clauseId));
+    });
+    const anchor = checkAnchor(clauseId);
+    document.getElementById(anchor)?.scrollIntoView();
+    document.getElementById(`${anchor}-toggle`)?.focus({ preventScroll: true });
+  }
 
   function handleExportJson() {
-    const blob = new Blob([JSON.stringify(report, null, 2)], {
-      type: 'application/json',
-    });
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `eaa-report-${report!.id}.json`;
+    a.download = `eaa-checker-${host}-${report!.id}.json`;
     a.click();
     URL.revokeObjectURL(url);
   }
 
-  async function handleExportPdf() {
-    if (!report) return;
-    setExportingPdf(true);
-    try {
-      await exportPdf(report);
-    } finally {
-      setExportingPdf(false);
-    }
-  }
-
-  async function handleExportVpat() {
-    if (!report) return;
-    setExportingVpat(true);
-    try {
-      await exportVpat(report);
-    } finally {
-      setExportingVpat(false);
-    }
-  }
-
-  function handleExportStatement() {
-    if (!report) return;
-    setExportingStatement(true);
-    try {
-      exportAccessibilityStatement(report);
-    } finally {
-      setExportingStatement(false);
-    }
-  }
+  const changeGroups: { kind: ClauseChangeKind; label: string }[] = [
+    { kind: 'regression', label: 'Passed before, fails now' },
+    { kind: 'new_issue', label: 'New failure' },
+    { kind: 'fixed', label: 'Failed before, fixed now' },
+  ];
 
   return (
-    <main id="main-content" className="flex-1 px-4 py-8">
+    <main id="main-content" className="wrap report">
       <SEO
-        title={`Compliance Report — ${report.url}`}
-        description={`EN 301 549 compliance report for ${report.url}. Score: ${computeScore(report.summary)}/100, ${report.summary.passed} passed, ${report.summary.failed} failed.`}
+        title={`Screening report for ${host}`}
+        description={`Accessibility screening of ${host} against ${framework.standard}: ${summary.failed} failed, ${summary.passed} passed, ${summary.needsReview} need a person.`}
         path={`/report/${id}`}
         noindex
       />
-      <div className="max-w-7xl mx-auto">
-        <motion.div
-          variants={stagger}
-          initial="hidden"
-          animate="show"
-          className="space-y-8"
-        >
-          {/* Header */}
-          <motion.div variants={fadeUp} className="space-y-4">
-            <Link
-              to="/"
-              className="no-print inline-flex items-center gap-2 text-sm text-brand-400 hover:text-brand-300 transition-colors focus:outline-2 focus:outline-offset-2 focus:outline-brand-400 rounded"
-            >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-              </svg>
-              New scan
-            </Link>
-            <h1
-              ref={headingRef}
-              tabIndex={-1}
-              className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white focus:outline-none"
-            >
-              Compliance Report
-            </h1>
-          </motion.div>
 
-          {/* Executive Summary */}
-          <motion.section variants={fadeUp} aria-labelledby="summary-heading" className="space-y-4">
-            <h2 id="summary-heading" className="text-xl font-bold text-slate-800 dark:text-slate-200">
-              Executive Summary
-            </h2>
+      <section className="report-head" aria-labelledby="report-heading">
+        <p className="eyebrow">Screening report · {formatDateTime(report.scannedAt)}</p>
+        <h1 id="report-heading" ref={headingRef} tabIndex={-1} className="h1-page">
+          {host}
+        </h1>
+        {urlHasPath && <p className="report-url">{report.url}</p>}
+        <dl className="meta">
+          <div>
+            <dt>Framework</dt>
+            <dd>
+              {framework.label}, {framework.wcag}
+            </dd>
+          </div>
+          <div>
+            <dt>Pages</dt>
+            <dd>{pageCount}</dd>
+          </div>
+          <div>
+            <dt>Scan time</dt>
+            <dd>{formatDuration(report.durationMs)}</dd>
+          </div>
+          {previousDate && (
+            <div>
+              <dt>Previous scan</dt>
+              <dd>{formatDate(previousDate)}</dd>
+            </div>
+          )}
+        </dl>
+        {admin === 'owner' && (
+          <p className="small">
+            <Link to={`/history?domain=${encodeURIComponent(host)}`}>Previous scans of {host}</Link>
+          </p>
+        )}
+      </section>
 
-            <div className="glass rounded-2xl p-6 sm:p-8">
-              <div className="flex flex-col sm:flex-row items-center gap-8">
-                <div className="shrink-0 flex flex-col sm:flex-row items-center gap-6">
-                  <ScoreGauge score={score} />
-                  <RadarChart clauses={report.clauses} size={180} />
-                </div>
+      <section aria-label="Verdict" className="verdict">
+        <p className="verdict-main">
+          <span className="verdict-number num">{summary.failed}</span>{' '}
+          <span className="verdict-text">
+            <span className="verdict-line">
+              {summary.verdict === 'not_compliant'
+                ? `${plural(summary.failed, 'check', 'checks')} failed. Not compliant.`
+                : 'failed checks. No failures found by the automated checks.'}
+            </span>{' '}
+            <span className="verdict-sub">{verdictSub(report, failed)}</span>
+          </span>
+        </p>
+        <div className="verdict-counts">
+        <table className="verdict-table">
+          <caption className="visually-hidden">Result of all {summary.totalChecks} checks</caption>
+          <tbody>
+            <tr>
+              <th scope="row">Passed</th>
+              <td>{summary.passed}</td>
+            </tr>
+            <tr className={summary.failed > 0 ? 'is-fail' : undefined}>
+              <th scope="row">Failed</th>
+              <td>{summary.failed}</td>
+            </tr>
+            <tr>
+              <th scope="row">Needs a person</th>
+              <td>{summary.needsReview}</td>
+            </tr>
+            <tr>
+              <th scope="row">Does not apply</th>
+              <td>{summary.notApplicable}</td>
+            </tr>
+            <tr>
+              <th scope="row">Not tested</th>
+              <td>{summary.notTested}</td>
+            </tr>
+            <tr className="is-muted">
+              <th scope="row">Pass rate of what was tested</th>
+              <td>{summary.passRate === null ? 'Nothing tested' : `${summary.passRate} %`}</td>
+            </tr>
+          </tbody>
+        </table>
+        </div>
+      </section>
 
-                <div className="flex-1 space-y-5 w-full">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span
-                      className={`rounded-full ring-1 ring-inset px-4 py-1.5 text-sm font-bold ${overallStyles[report.summary.overallStatus]}`}
-                    >
-                      {overallLabels[report.summary.overallStatus]}
+      {report.warnings && report.warnings.length > 0 && (
+        <section className="rsection" aria-labelledby="warnings-heading">
+          <h2 id="warnings-heading" className="h2">
+            This scan was not complete
+          </h2>
+          <div className="notice">
+            <p className="label-mono">
+              {report.warnings.length} {plural(report.warnings.length, 'warning', 'warnings')}
+            </p>
+            <ul className="rule-list">
+              {report.warnings.map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+
+      {(hasChanges || hasTrend) && (
+        <section className="rsection" aria-labelledby="changes-heading">
+          <h2 id="changes-heading" className="h2">
+            Since the previous scan
+          </h2>
+          {hasTrend && trendData && (
+            <p className="body-2">
+              Pass rate now{' '}
+              <strong className="num">{trendData.latestScore === null ? 'not known' : `${trendData.latestScore} %`}</strong>
+              {trendData.previousScore !== null && (
+                <>
+                  , before <strong className="num">{trendData.previousScore} %</strong>
+                </>
+              )}
+              . Trend: <strong>{TREND_LABEL[trendData.trend]}</strong>. {trendData.scanCount} scans of this address so far
+              {previousDate ? `, the previous one on ${formatDate(previousDate)}` : ''}.
+            </p>
+          )}
+          {hasChanges && cmp && (
+            <ul className="change-list">
+              {changeGroups.map(({ kind, label }) => {
+                const items = cmp.changes.filter((c) => c.change === kind);
+                if (items.length === 0) return null;
+                return (
+                  <li key={kind}>
+                    <ChangeBadge change={kind} />
+                    <span className="strong">
+                      {items.length} · {label}
                     </span>
-                    {report.deepScan && report.pagesScanned && (
-                      <span className="rounded-full ring-1 ring-inset px-3 py-1 text-xs font-medium bg-cyan-500/10 text-cyan-400 ring-cyan-500/20">
-                        Deep Scan — {report.pagesScanned.length} pages
-                      </span>
-                    )}
-                  </div>
-
-                  <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                    {[
-                      { label: 'URL Scanned', value: report.url, breakAll: true },
-                      { label: 'Date', value: scannedDate },
-                      { label: 'Total Checks', value: report.summary.totalChecks },
-                      { label: 'Report ID', value: report.id },
-                    ].map((item) => (
-                      <div key={item.label}>
-                        <dt className="text-xs text-slate-500 uppercase tracking-wide">{item.label}</dt>
-                        <dd className={`text-sm font-medium text-slate-700 dark:text-slate-200 mt-0.5 ${item.breakAll ? 'break-all' : ''}`}>
-                          {item.value}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-
-                  <div className="flex flex-wrap gap-3">
-                    <span className="inline-flex items-center gap-2 rounded-lg bg-green-500/10 px-3 py-1.5 text-sm font-medium text-green-400">
-                      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-green-400" />
-                      {report.summary.passed} Passed
-                    </span>
-                    <span className="inline-flex items-center gap-2 rounded-lg bg-red-500/10 px-3 py-1.5 text-sm font-medium text-red-400">
-                      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-red-400" />
-                      {report.summary.failed} Failed
-                    </span>
-                    <span className="inline-flex items-center gap-2 rounded-lg bg-yellow-500/10 px-3 py-1.5 text-sm font-medium text-yellow-400">
-                      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-yellow-400" />
-                      {report.summary.needsReview} Needs Review
-                    </span>
-                  </div>
-
-                  {/* Historical trend (only when DB is connected and has history) */}
-                  {scoreData && scoreData.scanCount > 1 && (
-                    <div className="flex flex-wrap items-center gap-4 rounded-lg border border-slate-200/50 dark:border-slate-700/50 bg-slate-50/50 dark:bg-slate-800/30 px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-slate-500 uppercase tracking-wide">Trend</span>
-                        {scoreData.trend === 'improving' && (
-                          <span className="inline-flex items-center gap-1 text-sm font-medium text-green-400">
-                            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 15l7-7 7 7" /></svg>
-                            Improving
-                          </span>
-                        )}
-                        {scoreData.trend === 'declining' && (
-                          <span className="inline-flex items-center gap-1 text-sm font-medium text-red-400">
-                            <svg className="h-4 w-4 rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 15l7-7 7 7" /></svg>
-                            Declining
-                          </span>
-                        )}
-                        {scoreData.trend === 'stable' && (
-                          <span className="inline-flex items-center gap-1 text-sm font-medium text-slate-400">
-                            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 12h14" /></svg>
-                            Stable
-                          </span>
-                        )}
-                      </div>
-                      {scoreData.previousScore !== null && (
-                        <span className="text-xs text-slate-500">
-                          Previous: <span className="font-medium text-slate-400">{scoreData.previousScore}%</span>
+                    {items.map((c) => {
+                      const clause = report.clauses.find((x) => x.clauseId === c.clauseId);
+                      return clause ? (
+                        <a
+                          key={c.clauseId}
+                          href={`#${checkAnchor(c.clauseId)}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            jumpTo(c.clauseId);
+                          }}
+                        >
+                          {clause.title}
+                        </a>
+                      ) : (
+                        <span key={c.clauseId} className="ref">
+                          {c.clauseId}
                         </span>
-                      )}
-                      <span className="text-xs text-slate-500">
-                        Avg: <span className="font-medium text-slate-400">{scoreData.averageScore}%</span>
-                      </span>
-                      <span className="text-xs text-slate-500">
-                        Scans: <span className="font-medium text-slate-400">{scoreData.scanCount}</span>
-                      </span>
-                      <Link
-                        to={`/history?domain=${encodeURIComponent(new URL(report.url).hostname)}`}
-                        className="text-xs text-brand-400 hover:text-brand-300 transition-colors ml-auto"
-                      >
-                        View history
-                      </Link>
-                    </div>
+                      );
+                    })}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+
+      <CheckMatrix clauses={report.clauses} framework={framework} onJump={jumpTo} />
+
+      {failed.length > 0 && (
+        <section className="rsection" aria-labelledby="start-heading">
+          <h2 id="start-heading" className="h2">
+            Start here
+          </h2>
+          <div className="issue-list">
+          {startHere.map((clause) => {
+            const severity = worstSeverity(clause);
+            const suggestion = suggestionFor(clause);
+            const first = clause.findings[0];
+            const change = changeMap.get(clause.clauseId);
+            const advice = clause.recommendation ?? suggestion?.description;
+            return (
+              <article key={clause.clauseId} className="issue">
+                <div className="issue-main">
+                  <div className="issue-tags">
+                    <span className="badge badge-fail">Failed{severity ? ` · ${severity}` : ''}</span>
+                    {change && <ChangeBadge change={change} />}
+                    <span className="ref">{referenceLabel(clause, framework)}</span>
+                  </div>
+                  <h3 className="h3">{clause.title}</h3>
+                  <p className="body-2">{first ? first.description : clause.helpText}</p>
+                  {clause.findings.length > 0 && (
+                    <details>
+                      <summary>
+                        Show the evidence ({clause.findings.length}{' '}
+                        {plural(clause.findings.length, 'finding', 'findings')})
+                        <span className="visually-hidden">: {clause.title}</span>
+                      </summary>
+                      <Findings clause={clause} />
+                    </details>
                   )}
                 </div>
-              </div>
-            </div>
-          </motion.section>
-
-          {/* Export Actions */}
-          <motion.section variants={fadeUp} aria-labelledby="export-heading" className="no-print space-y-4">
-            <h2 id="export-heading" className="text-xl font-bold text-slate-800 dark:text-slate-200">
-              Export
-            </h2>
-            <div className="flex flex-wrap gap-3">
-              <button
-                onClick={handleExportPdf}
-                disabled={exportingPdf}
-                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-cyan-500 px-5 py-2.5 text-sm font-semibold text-white hover:from-brand-500 hover:to-cyan-400 focus:outline-2 focus:outline-offset-2 focus:outline-brand-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-lg shadow-brand-500/20"
-              >
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
-                {exportingPdf ? 'Generating PDF...' : 'Download PDF'}
-              </button>
-              <button
-                onClick={handleExportVpat}
-                disabled={exportingVpat}
-                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-brand-500 px-5 py-2.5 text-sm font-semibold text-white hover:from-purple-500 hover:to-brand-400 focus:outline-2 focus:outline-offset-2 focus:outline-brand-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-lg shadow-purple-500/20"
-              >
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
-                {exportingVpat ? 'Generating VPAT...' : 'Export VPAT / ACR'}
-              </button>
-              <button
-                onClick={handleExportStatement}
-                disabled={exportingStatement}
-                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-5 py-2.5 text-sm font-semibold text-white hover:from-emerald-500 hover:to-teal-400 focus:outline-2 focus:outline-offset-2 focus:outline-brand-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-lg shadow-emerald-500/20"
-              >
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
-                {exportingStatement ? 'Generating...' : 'Accessibility Statement'}
-              </button>
-              <button
-                onClick={handleExportJson}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/50 dark:bg-slate-800/50 px-5 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-200/50 dark:hover:bg-slate-700/50 hover:text-slate-900 dark:hover:text-white focus:outline-2 focus:outline-offset-2 focus:outline-brand-400 transition-all"
-              >
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                </svg>
-                Download JSON
-              </button>
-              <button
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/50 dark:bg-slate-800/50 px-5 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-200/50 dark:hover:bg-slate-700/50 hover:text-slate-900 dark:hover:text-white focus:outline-2 focus:outline-offset-2 focus:outline-brand-400 transition-all"
-              >
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-                </svg>
-                Print Report
-              </button>
-            </div>
-          </motion.section>
-
-          {/* Scan warnings (e.g. color-contrast skipped on heavy pages) */}
-          {report.warnings && report.warnings.length > 0 && (
-            <motion.section variants={fadeUp} className="space-y-3">
-              <div className="glass rounded-xl p-4 ring-1 ring-yellow-500/20 bg-yellow-500/5">
-                <div className="flex gap-3">
-                  <svg className="h-5 w-5 shrink-0 text-yellow-400 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-                  </svg>
-                  <div className="space-y-1.5 text-sm text-slate-700 dark:text-slate-200">
-                    <p className="font-semibold text-yellow-400">Partial scan</p>
-                    {report.warnings.map((w, i) => (
-                      <p key={i}>{w}</p>
-                    ))}
+                {(advice || suggestion) && (
+                  <div className="issue-fix">
+                    <span className="fix-title">What to do</span>
+                    {advice && <p className="body-2">{advice}</p>}
+                    {suggestion && <CodeExample suggestion={suggestion} />}
                   </div>
-                </div>
-              </div>
-            </motion.section>
-          )}
+                )}
+              </article>
+            );
+          })}
+          </div>
+          <p style={{ margin: 0 }}>
+            <a href="#all" className="link-strong">
+              {failed.length > startHere.length
+                ? `See the other ${failed.length - startHere.length} ${plural(failed.length - startHere.length, 'failure', 'failures')} and all ${summary.totalChecks} checks`
+                : `See all ${summary.totalChecks} checks`}
+            </a>
+          </p>
+        </section>
+      )}
 
-          {/* Pages scanned (deep scan) */}
-          {report.deepScan && report.pagesScanned && report.pagesScanned.length > 1 && (
-            <motion.section variants={fadeUp} className="space-y-3">
-              <h2 className="text-lg font-bold text-slate-800 dark:text-slate-200">
-                Pages Scanned
-              </h2>
-              <div className="glass-light rounded-xl divide-y divide-slate-200/50 dark:divide-slate-700/50">
+      {forPerson.length > 0 && (
+        <ReviewChecklist key={report.id} reportId={report.id} items={forPerson} framework={framework} onJump={jumpTo} />
+      )}
+
+      {report.pagesScanned && report.pagesScanned.length > 1 && (
+        <section className="rsection" aria-labelledby="pages-heading">
+          <h2 id="pages-heading" className="h2">
+            Pages scanned
+          </h2>
+          <div className="table-scroll" role="region" aria-labelledby="pages-heading" tabIndex={0}>
+            <table className="table">
+              <caption className="visually-hidden">Pages scanned and the rule violations found on each</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Page</th>
+                  <th scope="col">Address</th>
+                  <th scope="col" className="r">
+                    Violations
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
                 {report.pagesScanned.map((page) => (
-                  <div key={page.url} className="flex items-center justify-between px-4 py-2.5">
-                    <div className="min-w-0">
-                      <p className="text-sm text-slate-700 dark:text-slate-300 truncate">{page.title}</p>
-                      <p className="text-xs text-slate-500 truncate">{page.url}</p>
-                    </div>
-                    <span className={`shrink-0 ml-3 text-xs font-semibold ${
-                      page.violationCount > 0 ? 'text-red-400' : 'text-green-400'
-                    }`}>
-                      {page.violationCount} violation{page.violationCount !== 1 ? 's' : ''}
-                    </span>
-                  </div>
+                  <tr key={page.url}>
+                    <th scope="row">{page.title || 'Untitled page'}</th>
+                    <td className="url mono">
+                      {page.url}
+                    </td>
+                    <td className="r">{page.violationCount}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      <section id="all" className="rsection" aria-labelledby="all-heading">
+        <h2 id="all-heading" className="h2">
+          All {summary.totalChecks} checks
+        </h2>
+        <p className="body-2" style={{ maxWidth: '40em' }}>
+          Checked against {framework.standard}. Checks marked Player check or Stream check are the tool&apos;s own.
+          They are not clauses of the standard.
+        </p>
+        <FilterBar
+          clauses={report.clauses}
+          shown={filtered.length}
+          statusFilter={statusFilter}
+          severityFilter={severityFilter}
+          categoryFilter={categoryFilter}
+          onStatusChange={setStatusFilter}
+          onSeverityChange={setSeverityFilter}
+          onCategoryChange={setCategoryFilter}
+        />
+        <div className="check-groups">
+          {GROUP_ORDER.map((g) => {
+            const items = filtered.filter((c) => c.group === g);
+            if (items.length === 0) return null;
+            return (
+              <div key={g}>
+                <h3 className="group-title">
+                  {GROUP_LABEL[g]}
+                  <span>
+                    {items.length} {plural(items.length, 'check', 'checks')}
+                  </span>
+                </h3>
+                {items.map((clause) => (
+                  <ClauseSection
+                    key={clause.clauseId}
+                    clause={clause}
+                    framework={framework}
+                    change={changeMap.get(clause.clauseId)}
+                    open={openIds.has(clause.clauseId)}
+                    onToggle={() => toggleOpen(clause.clauseId)}
+                  />
                 ))}
               </div>
-            </motion.section>
-          )}
+            );
+          })}
+          {filtered.length === 0 && <p className="body-2">No checks match the filters.</p>}
+        </div>
+      </section>
 
-          {/* Comparison summary (regressions / fixes since last scan) */}
-          {comparison?.hasPrevious && comparison.changes.length > 0 && (
-            <motion.section variants={fadeUp} className="space-y-3">
-              <h2 className="text-lg font-bold text-slate-800 dark:text-slate-200">
-                Changes Since Last Scan
-              </h2>
-              <div className="glass-light rounded-xl p-4 space-y-2">
-                {comparison.changes.filter(c => c.change === 'regression').length > 0 && (
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-400">
-                      <svg className="h-3.5 w-3.5 rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 15l7-7 7 7" /></svg>
-                      {comparison.changes.filter(c => c.change === 'regression').length} Regression{comparison.changes.filter(c => c.change === 'regression').length !== 1 ? 's' : ''}
-                    </span>
-                    <span className="text-xs text-slate-500">
-                      {comparison.changes.filter(c => c.change === 'regression').map(c => c.clauseId).join(', ')}
-                    </span>
-                  </div>
-                )}
-                {comparison.changes.filter(c => c.change === 'fixed').length > 0 && (
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-green-500/10 px-3 py-1.5 text-xs font-semibold text-green-400">
-                      <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" /></svg>
-                      {comparison.changes.filter(c => c.change === 'fixed').length} Fixed
-                    </span>
-                    <span className="text-xs text-slate-500">
-                      {comparison.changes.filter(c => c.change === 'fixed').map(c => c.clauseId).join(', ')}
-                    </span>
-                  </div>
-                )}
-                {comparison.changes.filter(c => c.change === 'new_issue').length > 0 && (
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-orange-500/10 px-3 py-1.5 text-xs font-semibold text-orange-400">
-                      <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                      {comparison.changes.filter(c => c.change === 'new_issue').length} New Issue{comparison.changes.filter(c => c.change === 'new_issue').length !== 1 ? 's' : ''}
-                    </span>
-                    <span className="text-xs text-slate-500">
-                      {comparison.changes.filter(c => c.change === 'new_issue').map(c => c.clauseId).join(', ')}
-                    </span>
-                  </div>
-                )}
-                <p className="text-xs text-slate-500 pt-1">
-                  Compared with scan from {new Date(comparison.previousScanDate!).toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' })}
-                </p>
-              </div>
-            </motion.section>
-          )}
-
-          {/* Filters + Content layout */}
-          <motion.div variants={fadeUp}>
-            <div className="no-print mb-6">
-              <FilterBar
-                clauses={report.clauses}
-                statusFilter={statusFilter}
-                severityFilter={severityFilter}
-                categoryFilter={categoryFilter}
-                onStatusChange={setStatusFilter}
-                onSeverityChange={setSeverityFilter}
-                onCategoryChange={setCategoryFilter}
-              />
-            </div>
-
-            <div className="flex gap-8">
-              {/* TOC sidebar */}
-              <aside className="hidden lg:block w-56 shrink-0 no-print">
-                <ReportTOC clauses={filteredClauses} />
-              </aside>
-
-              {/* Clause sections */}
-              <div className="flex-1 min-w-0 space-y-8">
-                {/* Clause 7 -- Video/Streaming */}
-                {videoClauses.length > 0 && (
-                  <section aria-labelledby="video-heading" className="space-y-4">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-500/10 text-purple-400 font-bold font-mono text-xs">
-                        7
-                      </div>
-                      <div>
-                        <h2 id="video-heading" className="text-xl font-bold text-slate-800 dark:text-slate-200">
-                          Video & Streaming
-                        </h2>
-                        <p className="text-xs text-slate-500">
-                          EN 301 549 Clause 7 — captions, audio description, player accessibility
-                        </p>
-                      </div>
-                    </div>
-                    <div className="space-y-2">
-                      {videoClauses.map((clause, i) => (
-                        <div
-                          key={clause.clauseId}
-                          id={`clause-section-${clause.clauseId}`}
-                          className={`scroll-mt-24 ${revealed ? 'clause-reveal' : 'opacity-0'}`}
-                          style={revealed ? { animationDelay: `${i * 60}ms` } : undefined}
-                        >
-                          <ClauseSection clause={clause} change={changeMap.get(clause.clauseId)} />
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {/* Clause 9 -- Web Content */}
-                {webClauses.length > 0 && (
-                  <section aria-labelledby="web-heading" className="space-y-4">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-500/10 text-cyan-400 font-bold font-mono text-xs">
-                        9
-                      </div>
-                      <div>
-                        <h2 id="web-heading" className="text-xl font-bold text-slate-800 dark:text-slate-200">
-                          Web Content (WCAG 2.1 & 2.2 AA)
-                        </h2>
-                        <p className="text-xs text-slate-500">
-                          EN 301 549 Clause 9 — Perceivable, Operable, Understandable, Robust
-                        </p>
-                      </div>
-                    </div>
-                    <div className="space-y-2">
-                      {webClauses.map((clause, i) => (
-                        <div
-                          key={clause.clauseId}
-                          id={`clause-section-${clause.clauseId}`}
-                          className={`scroll-mt-24 ${revealed ? 'clause-reveal' : 'opacity-0'}`}
-                          style={revealed ? { animationDelay: `${(videoClauses.length + i) * 60}ms` } : undefined}
-                        >
-                          <ClauseSection clause={clause} change={changeMap.get(clause.clauseId)} />
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {filteredClauses.length === 0 && (
-                  <div className="text-center py-12">
-                    <p className="text-slate-500">No clauses match the current filters.</p>
-                  </div>
-                )}
-              </div>
-            </div>
-          </motion.div>
-
-        </motion.div>
-      </div>
+      <section className="rsection no-print" aria-labelledby="take-heading">
+        <h2 id="take-heading" className="h2">
+          Take it with you
+        </h2>
+        <div className="actions">
+          <Link to={`/report/${report.id}/print`} className="btn btn-lg btn-primary">
+            Screening report, PDF
+          </Link>
+          <Link to={`/report/${report.id}/acr`} className="btn btn-lg">
+            Conformance report (VPAT)
+          </Link>
+          <Link to={`/report/${report.id}/statement`} className="btn btn-lg">
+            Accessibility statement draft
+          </Link>
+          <button type="button" onClick={handleExportJson} className="btn btn-lg">
+            Raw results, JSON
+          </button>
+        </div>
+        <p className="small">
+          An automated screening. It does not prove that a service complies with the law. Report id{' '}
+          <span className="mono">{report.id}</span>.
+        </p>
+      </section>
     </main>
   );
 }

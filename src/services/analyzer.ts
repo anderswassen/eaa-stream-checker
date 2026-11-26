@@ -1,114 +1,120 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import type { Page } from "playwright-core";
-import type { AxeResults, Result, NodeResult } from "axe-core";
-import type { AuditViolation } from "../types/audit.js";
+import type { AxeResults } from "axe-core";
+import type { AuditViolation, IncompleteResult } from "../types/audit.js";
 import { mapWcagCriteriaToClauseIds } from "../mappings/en301549.js";
+import { wcagCriteriaFromTags } from "./axe-coverage.js";
 import { screenshotElement } from "./crawler.js";
 
-const DEFAULT_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
-const AXE_TIMEOUT_MS = 90000;
+const AXE_TIMEOUT_MS = 90_000;
+/** Screenshots are stored with the audit, so keep them few and small. */
+export const MAX_SCREENSHOTS_PER_PAGE = 10;
+const MAX_NODES_PER_VIOLATION = 10;
+const MAX_NODE_HTML_CHARS = 1000;
 
 export interface AnalysisResult {
   violations: AuditViolation[];
+  incompleteResults: IncompleteResult[];
   passes: number;
   incomplete: number;
   inapplicable: number;
   colorContrastSkipped: boolean;
+  screenshotsTaken: number;
 }
 
-/**
- * Extract WCAG success criteria identifiers from axe-core tags.
- * Tags like "wcag111" map to "1.1.1".
- */
-function extractWcagCriteria(tags: string[]): string[] {
-  const criteria: string[] = [];
-  for (const tag of tags) {
-    const match = tag.match(/^wcag(\d)(\d)(\d+)$/);
-    if (match) {
-      criteria.push(`${match[1]}.${match[2]}.${match[3]}`);
-    }
-  }
-  return criteria;
+export interface AnalyzeOptions {
+  /** axe-core tags from the framework profile. Never taken from the caller of the API. */
+  tags: string[];
+  pageUrl?: string;
+  disableColorContrast?: boolean;
+  /** How many screenshots this page may still add to the audit (0 disables them) */
+  screenshotBudget?: number;
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s`)), ms)
-    ),
-  ]);
-}
+class AxeTimeoutError extends Error {}
 
 function buildAxe(page: Page, tags: string[], disableColorContrast: boolean): AxeBuilder {
-  const axe = new AxeBuilder({ page })
-    .withTags(tags)
-    .exclude("iframe")
-    .exclude("[aria-hidden='true']");
+  // No excludes: iframes and aria-hidden regions are part of the page and are
+  // analyzed like everything else.
+  const axe = new AxeBuilder({ page }).withTags(tags);
   if (disableColorContrast) {
-    // color-contrast is the slowest axe rule by far — disable it on heavy pages so we don't time out.
+    // color-contrast is the slowest axe rule by far. It is switched off only
+    // when a page is too heavy to finish, and the report then says so.
     axe.disableRules(["color-contrast"]);
   }
   return axe;
 }
 
+/** Run axe with a time limit. The timer is cleared and a late rejection is swallowed. */
+async function runAxe(page: Page, tags: string[], disableColorContrast: boolean): Promise<AxeResults> {
+  const run = buildAxe(page, tags, disableColorContrast).analyze();
+  run.catch(() => {}); // if we stop waiting, a later failure must not crash the process
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      run,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new AxeTimeoutError(`axe-core analysis timed out after ${AXE_TIMEOUT_MS / 1000}s`)),
+          AXE_TIMEOUT_MS
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Run axe-core accessibility analysis on a Playwright page.
- * On timeout, retries once with color-contrast disabled (the slowest rule on heavy DOMs).
+ * On timeout, the page is reloaded (which ends the run that is still going in
+ * the page, so the two cannot collide) and axe runs once more without
+ * color-contrast, the slowest rule on heavy DOMs.
  */
-export async function analyzePage(
-  page: Page,
-  tags?: string[],
-  options?: { captureScreenshots?: boolean; pageUrl?: string; disableColorContrast?: boolean }
-): Promise<AnalysisResult> {
-  const effectiveTags = tags ?? DEFAULT_TAGS;
-  let colorContrastSkipped = options?.disableColorContrast ?? false;
+export async function analyzePage(page: Page, options: AnalyzeOptions): Promise<AnalysisResult> {
+  let colorContrastSkipped = options.disableColorContrast ?? false;
 
   let results: AxeResults;
   try {
-    results = await withTimeout(
-      buildAxe(page, effectiveTags, colorContrastSkipped).analyze(),
-      AXE_TIMEOUT_MS,
-      "axe-core analysis"
-    );
+    results = await runAxe(page, options.tags, colorContrastSkipped);
   } catch (err) {
-    const isTimeout = err instanceof Error && err.message.includes("timed out");
-    if (!isTimeout || colorContrastSkipped) throw err;
-    console.warn(`[analyzer] axe-core timed out after ${AXE_TIMEOUT_MS / 1000}s; retrying without color-contrast`);
+    if (!(err instanceof AxeTimeoutError) || colorContrastSkipped) throw err;
+    console.warn(`[analyzer] ${err.message}; reloading and retrying without color-contrast`);
     colorContrastSkipped = true;
-    results = await withTimeout(
-      buildAxe(page, effectiveTags, true).analyze(),
-      AXE_TIMEOUT_MS,
-      "axe-core analysis"
-    );
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(2000);
+    results = await runAxe(page, options.tags, true);
   }
 
-  const doScreenshots = options?.captureScreenshots ?? true;
-
   const violations: AuditViolation[] = [];
-  let totalScreenshots = 0;
-  const MAX_SCREENSHOTS = 15; // Cap total screenshots to avoid slow scans on heavy sites
+  let screenshotsLeft = Math.min(options.screenshotBudget ?? MAX_SCREENSHOTS_PER_PAGE, MAX_SCREENSHOTS_PER_PAGE);
+  let screenshotsTaken = 0;
 
   for (const v of results.violations) {
-    const wcagCriteria = extractWcagCriteria(v.tags);
+    const wcagCriteria = wcagCriteriaFromTags(v.tags);
     const en301549Clauses = mapWcagCriteriaToClauseIds(wcagCriteria);
 
     const nodes = [];
-    const maxNodes = Math.min(v.nodes.length, 10); // Cap nodes per violation
+    const maxNodes = Math.min(v.nodes.length, MAX_NODES_PER_VIOLATION);
     for (let i = 0; i < maxNodes; i++) {
       const n = v.nodes[i];
       let screenshot: string | undefined;
-      // Capture screenshots for first 2 nodes per violation, up to global cap
-      if (doScreenshots && i < 2 && totalScreenshots < MAX_SCREENSHOTS && n.target.length > 0) {
-        screenshot = await screenshotElement(page, String(n.target[0]));
-        if (screenshot) totalScreenshots++;
+      // One or two examples per rule are enough to locate the problem.
+      // Only top-level targets: a selector inside a frame or shadow root is an array.
+      const target = n.target[0];
+      if (i < 2 && screenshotsLeft > 0 && n.target.length === 1 && typeof target === "string") {
+        screenshot = await screenshotElement(page, target);
+        if (screenshot) {
+          screenshotsLeft--;
+          screenshotsTaken++;
+        }
       }
       nodes.push({
-        html: n.html,
+        html: n.html.length > MAX_NODE_HTML_CHARS ? `${n.html.slice(0, MAX_NODE_HTML_CHARS)}…` : n.html,
         target: n.target.map(String),
         failureSummary: n.failureSummary ?? "",
         screenshot,
-        pageUrl: options?.pageUrl,
+        pageUrl: options.pageUrl,
       });
     }
 
@@ -123,11 +129,20 @@ export async function analyzePage(
     });
   }
 
+  const incompleteResults: IncompleteResult[] = results.incomplete.map((r) => ({
+    id: r.id,
+    description: r.help || r.description,
+    wcagCriteria: wcagCriteriaFromTags(r.tags),
+    nodeCount: r.nodes.length,
+  }));
+
   return {
     violations,
+    incompleteResults,
     passes: results.passes.length,
     incomplete: results.incomplete.length,
     inapplicable: results.inapplicable.length,
     colorContrastSkipped,
+    screenshotsTaken,
   };
 }

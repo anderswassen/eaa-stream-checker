@@ -1,379 +1,357 @@
-import { useState, useRef, useEffect, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import { startScan, getScanStatus } from '../api/client';
+import type { FrameworkId, FrameworkInfo } from '../types/report';
+import { FALLBACK_FRAMEWORKS, getFrameworks } from '../api/client';
+import { useAdmin } from '../contexts/admin';
 import { DomainDashboard } from '../components/DomainDashboard';
-import { BentoScanView } from '../components/BentoScanView';
+import { ScanRun, type ScanJob } from '../components/ScanRun';
 import { SEO } from '../components/SEO';
-import { useScanState } from '../App';
+import { UsageCounter } from '../components/UsageCounter';
+
+const DEFAULT_FRAMEWORK: FrameworkId = 'en301549-v3';
 
 function normalizeUrl(value: string): string {
   const trimmed = value.trim();
-  if (!/^https?:\/\//i.test(trimmed)) {
-    return `https://${trimmed}`;
-  }
-  return trimmed;
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 }
 
 function isValidUrl(value: string): boolean {
   try {
     const url = new URL(value);
-    return url.protocol === 'http:' || url.protocol === 'https:';
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname.includes('.');
   } catch {
     return false;
   }
 }
 
-const exampleUrls = [
-  'live.hockeyettan.se',
-  'fredriksteenplay.se',
-  'mnhockey.tv',
-  'flyingfinn.tv',
-  'svenskbilsporttv.se',
-];
+let nextNonce = 1;
 
-function useTypingPlaceholder(urls: string[], typingSpeed = 60, pauseMs = 2000) {
-  const [text, setText] = useState('');
-  const [urlIndex, setUrlIndex] = useState(0);
-  const [charIndex, setCharIndex] = useState(0);
-  const [deleting, setDeleting] = useState(false);
-  const active = useRef(true);
-
-  useEffect(() => {
-    active.current = true;
-    return () => { active.current = false; };
-  }, []);
-
-  useEffect(() => {
-    const current = urls[urlIndex];
-    let timeout: ReturnType<typeof setTimeout>;
-
-    if (!deleting) {
-      if (charIndex < current.length) {
-        timeout = setTimeout(() => {
-          if (!active.current) return;
-          setText(current.slice(0, charIndex + 1));
-          setCharIndex((c) => c + 1);
-        }, typingSpeed);
-      } else {
-        timeout = setTimeout(() => {
-          if (!active.current) return;
-          setDeleting(true);
-        }, pauseMs);
-      }
-    } else {
-      if (charIndex > 0) {
-        timeout = setTimeout(() => {
-          if (!active.current) return;
-          setText(current.slice(0, charIndex - 1));
-          setCharIndex((c) => c - 1);
-        }, typingSpeed / 2);
-      } else {
-        setDeleting(false);
-        setUrlIndex((i) => (i + 1) % urls.length);
-      }
-    }
-
-    return () => clearTimeout(timeout);
-  }, [charIndex, deleting, urlIndex, urls, typingSpeed, pauseMs]);
-
-  return text;
+/** A re-scan from the history page arrives as /?scan=<address> */
+function jobFromQuery(scanParam: string | null): ScanJob | null {
+  if (!scanParam) return null;
+  const url = normalizeUrl(scanParam);
+  if (!isValidUrl(url)) return null;
+  const fw = FALLBACK_FRAMEWORKS[0];
+  return { nonce: nextNonce++, url, deepScan: false, framework: fw.id, frameworkLabel: fw.label };
 }
+
+// The example in the hero: one letter per check. p passed, f failed, r needs a person, n does not apply, x not tested.
+const EXAMPLE_CELLS = (
+  'fnfnxprprrprffppnrr' +
+  'pxrxxxpxxprrrpxxxxpx' +
+  'pxxpxpxpxfxxxxpxx' +
+  'pnxxxxxpxn' +
+  'fxx'
+).split('');
+
+const EXAMPLE_ALT =
+  'Example report, not live data. stream.example.com checked against EN 301 549 in 8.9 seconds: 6 checks failed, ' +
+  '17 passed, 10 need a person, 31 were not tested and 5 do not apply. One square for each of the 69 checks. ' +
+  'First findings: No captions were found, clause 7.1.1, critical. Links without a readable name, WCAG 2.4.4. ' +
+  'Audio description in time with the picture, needs a person.';
+
+/** A static picture of a report, so the first screen shows what the tool gives back. */
+function ExampleReport() {
+  return (
+    <div className="product" role="img" aria-label={EXAMPLE_ALT}>
+      <div className="product-top">
+        <span className="product-tag">Example report</span>
+        <div className="product-head">
+          <span className="host">stream.example.com</span>
+          <span>EN 301 549 · 8.9 s</span>
+        </div>
+      </div>
+      <div className="product-verdict">
+        <span className="product-number">6</span>
+        <div className="product-words">
+          <span className="line">checks failed</span>
+          <span className="sub">17 passed, 10 need a person, 31 not tested</span>
+        </div>
+      </div>
+      <div className="product-cells">
+        {EXAMPLE_CELLS.map((code, i) => (
+          <span key={i} className={code} />
+        ))}
+      </div>
+      <div className="product-rows">
+        <div className="product-row">
+          <span className="dot" />
+          <span className="name">No captions were found</span>
+          <span className="ref">7.1.1 · critical</span>
+        </div>
+        <div className="product-row">
+          <span className="dot" />
+          <span className="name">Links without a readable name</span>
+          <span className="ref">WCAG 2.4.4</span>
+        </div>
+        <div className="product-row">
+          <span className="dot dot-review" />
+          <span className="name">Audio description in time with the picture</span>
+          <span className="ref">needs a person</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 
 export function ScanPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [url, setUrl] = useState('');
-  const [error, setError] = useState('');
-  const [scanning, setScanning] = useState(false);
-  const [scanId, setScanId] = useState<string | null>(null);
-  const [deepScan, setDeepScan] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const scanParam = searchParams.get('scan');
   const navigate = useNavigate();
-  const { setState: setScanState } = useScanState();
-  const typingPlaceholder = useTypingPlaceholder(exampleUrls);
-  const autoScanTriggered = useRef(false);
+  const admin = useAdmin();
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  // Auto-scan from ?scan=URL query param (used by History page re-scan)
+  const [job, setJob] = useState<ScanJob | null>(() => jobFromQuery(scanParam));
+  const [url, setUrl] = useState(scanParam ?? '');
+  const [error, setError] = useState('');
+  const [deepScan, setDeepScan] = useState(false);
+  const [frameworks, setFrameworks] = useState<FrameworkInfo[]>(FALLBACK_FRAMEWORKS);
+  const [frameworkId, setFrameworkId] = useState<FrameworkId>(DEFAULT_FRAMEWORK);
+
   useEffect(() => {
-    const scanUrl = searchParams.get('scan');
-    if (scanUrl && !autoScanTriggered.current && !scanning) {
-      autoScanTriggered.current = true;
-      const normalized = normalizeUrl(scanUrl);
-      if (isValidUrl(normalized)) {
-        setUrl(scanUrl);
-        setSearchParams({}, { replace: true });
-        // Small delay to let state settle before triggering scan
-        setTimeout(() => runScan(normalized), 100);
-      }
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+    let cancelled = false;
+    getFrameworks().then(
+      (list) => {
+        if (!cancelled) setFrameworks(list);
+      },
+      () => {
+        // The built-in list stays
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  async function runScan(targetUrl: string) {
-    setScanning(true);
-    setScanId(null);
+  useEffect(() => {
+    if (scanParam !== null) setSearchParams({}, { replace: true });
+  }, [scanParam, setSearchParams]);
+
+  const selected = frameworks.find((f) => f.id === frameworkId) ?? frameworks[0];
+
+  const handleDone = useCallback(
+    (scanId: string) => {
+      navigate(`/report/${scanId}`);
+    },
+    [navigate],
+  );
+
+  const handleFail = useCallback((message: string) => {
+    setJob(null);
+    setError(message);
+  }, []);
+
+  // After a failed check the form comes back: put focus on the address field.
+  const failed = job === null && error !== '';
+  useEffect(() => {
+    if (failed) inputRef.current?.focus();
+  }, [failed]);
+
+  function start(target: string) {
     setError('');
-    setScanState('scanning');
-
-    try {
-      const { id } = await startScan({ url: targetUrl, deepScan, maxPages: 5 });
-      setScanId(id);
-
-      // Polling fallback (SSE in BentoScanView handles the visual updates,
-      // but we still poll to detect completion if SSE disconnects)
-      let status = 'in_progress';
-      let pollCount = 0;
-      const maxPolls = deepScan ? 90 : 45;
-      while (status === 'in_progress') {
-        await new Promise((r) => setTimeout(r, 2000));
-        pollCount++;
-        if (pollCount > maxPolls) {
-          throw new Error('Scan timed out. The site may be too large or the server is busy. Please try again.');
-        }
-        const result = await getScanStatus(id);
-        status = result.status;
-        if (status === 'failed') {
-          const serverMsg = result.error;
-          const userMsg = serverMsg?.includes('Executable doesn\'t exist')
-            ? 'The server browser is not properly configured. Please contact support.'
-            : serverMsg
-              ? `Scan failed: ${serverMsg.slice(0, 200)}`
-              : 'Scan failed. Please check the URL and try again.';
-          throw new Error(userMsg);
-        }
-      }
-
-      setScanState('idle');
-      navigate(`/report/${id}`);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'An unexpected error occurred.',
-      );
-      setScanning(false);
-      setScanId(null);
-      setScanState('idle');
-      inputRef.current?.focus();
-    }
+    setJob({
+      nonce: nextNonce++,
+      url: target,
+      deepScan,
+      framework: selected.id,
+      frameworkLabel: selected.label,
+    });
   }
 
-  async function handleSubmit(e: FormEvent) {
+  function handleSubmit(e: FormEvent) {
     e.preventDefault();
-
     if (!url.trim()) {
-      setError('Please enter a URL.');
+      setError('Enter the address of the site to check.');
       inputRef.current?.focus();
       return;
     }
-
     const normalized = normalizeUrl(url);
-
     if (!isValidUrl(normalized)) {
-      setError('Please enter a valid URL (e.g., svtplay.se).');
+      setError('That does not look like a web address. Try something like https://your-streaming-site.com');
       inputRef.current?.focus();
       return;
     }
-
-    runScan(normalized);
+    start(normalized);
   }
 
-  function handleRescan(rescanUrl: string) {
-    setUrl(rescanUrl);
-    runScan(rescanUrl);
+  if (job) {
+    return (
+      <main id="main-content" className="wrap" style={{ flex: 1 }}>
+        <SEO title="Checking" description="A check is running." path="/" />
+        <ScanRun job={job} onDone={handleDone} onFail={handleFail} />
+      </main>
+    );
   }
 
   return (
-    <main id="main-content" className="flex-1 flex items-center justify-center px-4 gradient-mesh">
+    <main id="main-content" className="wrap home">
       <SEO
-        title="EAA Compliance Checker — European Accessibility Act & EN 301 549 Scanner"
-        description="Free EAA compliance checker for streaming services. Test your site against the European Accessibility Act (Directive 2019/882) and EN 301 549 in 30 seconds. Automated WCAG 2.1 & 2.2 AA audit, caption checks, audio description, player accessibility — full compliance report with PDF, VPAT, and accessibility statement export."
+        title="EAA Checker"
+        description="EAA Checker screens a streaming site against the European Accessibility Act. A real browser loads the page, finds the video player and checks captions, audio description, player controls and the web page against EN 301 549 and WCAG."
         path="/"
       />
-      <div className="w-full max-w-2xl space-y-10 text-center py-16">
-        {/* Hero title */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-          className="space-y-4"
-        >
-          <p className="text-sm font-semibold uppercase tracking-widest text-cyan-600 dark:text-cyan-400">
-            EAA Compliance
-          </p>
-          <h1 className="text-5xl sm:text-6xl font-extrabold tracking-tight">
-            <span className="bg-gradient-to-r from-brand-400 via-cyan-400 to-brand-300 bg-clip-text text-transparent">
-              30 seconds,
-            </span>
-            <br />
-            <span className="text-slate-900 dark:text-white">not 30 days.</span>
+
+      <section className="hero" aria-labelledby="home-heading">
+        <div className="hero-copy">
+          <p className="pill">EU Accessibility Act and US ADA</p>
+          <h1 id="home-heading" className="h1-home">
+            Does your streaming site meet the accessibility law?
           </h1>
-          <p className="text-lg text-slate-600 dark:text-slate-400 max-w-lg mx-auto leading-relaxed">
-            Paste a URL. Get a full EN&nbsp;301&nbsp;549 compliance report for your
-            streaming service — instantly.
+          <p className="lede">
+            Paste an address. A real browser loads the page, finds the video player and tells you what fails, what a
+            person has to check and what could not be tested.
           </p>
-        </motion.div>
 
-        {/* Input card */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.2 }}
-        >
-          <div className="glass rounded-2xl p-8">
-            <form onSubmit={handleSubmit} noValidate className="space-y-5">
-              <div className="space-y-2">
-                <label htmlFor="url-input" className="sr-only">
-                  Streaming site URL
-                </label>
-                <div className="relative">
-                  <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4">
-                    <svg className="h-5 w-5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
-                    </svg>
-                  </div>
-                  <input
-                    ref={inputRef}
-                    id="url-input"
-                    type="text"
-                    inputMode="url"
-                    autoComplete="off"
-                    autoCorrect="off"
-                    autoCapitalize="off"
-                    spellCheck={false}
-                    value={url}
-                    onChange={(e) => {
-                      setUrl(e.target.value);
-                      if (error) setError('');
-                    }}
-                    placeholder={typingPlaceholder || 'https://'}
-
-                    disabled={scanning}
-                    aria-invalid={error ? 'true' : undefined}
-                    aria-describedby={error ? 'url-error' : undefined}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-800/80 pl-12 pr-4 py-4 text-lg text-slate-900 dark:text-white placeholder:text-slate-500 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-                  />
-                </div>
-                <AnimatePresence>
-                  {error && (
-                    <motion.p
-                      initial={{ opacity: 0, y: -4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
-                      id="url-error"
-                      role="alert"
-                      className="text-red-400 text-sm text-left"
-                    >
-                      {error}
-                    </motion.p>
-                  )}
-                </AnimatePresence>
-              </div>
-
-              {/* Deep scan toggle */}
-              <div className="flex items-center justify-between">
-                <label htmlFor="deep-scan" className="flex items-center gap-2 cursor-pointer group relative">
-                  <span className="text-sm text-slate-600 dark:text-slate-400">
-                    Deep scan
-                  </span>
-                  <span className="text-xs text-slate-500">(up to 5 pages)</span>
-                  <span className="text-slate-400 dark:text-slate-500 cursor-help" aria-hidden="true">
-                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                  </span>
-                  <span
-                    role="tooltip"
-                    className="invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-full left-0 mb-2 w-64 rounded-lg bg-slate-800 dark:bg-slate-700 text-slate-200 text-xs leading-relaxed p-3 shadow-lg z-10 pointer-events-none"
-                  >
-                    Crawls up to 5 internal pages from your site and merges all findings into a single report. Gives a broader compliance picture but takes longer to complete.
-                  </span>
-                </label>
-                <button
-                  id="deep-scan"
-                  type="button"
-                  role="switch"
-                  aria-checked={deepScan}
-                  disabled={scanning}
-                  onClick={() => setDeepScan(!deepScan)}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-2 focus:outline-offset-2 focus:outline-brand-400 disabled:opacity-50 disabled:cursor-not-allowed ${
-                    deepScan ? 'bg-brand-500' : 'bg-slate-300 dark:bg-slate-700'
-                  }`}
-                >
-                  <span
-                    className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-lg transition-transform duration-200 ease-in-out ${
-                      deepScan ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
-
-              <button
-                type="submit"
-                disabled={scanning}
-                className="w-full rounded-xl bg-gradient-to-r from-brand-600 to-cyan-500 px-6 py-4 text-lg font-bold text-white hover:from-brand-500 hover:to-cyan-400 focus:outline-2 focus:outline-offset-2 focus:outline-brand-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-lg shadow-brand-500/20 hover:shadow-brand-500/40"
-              >
-                {scanning ? 'Scanning...' : 'Check Compliance'}
-              </button>
-            </form>
-          </div>
-        </motion.div>
-
-        {/* Scan progress — Bento streaming view */}
-        <AnimatePresence>
-          {scanning && scanId && (
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              role="status"
-              aria-live="polite"
-            >
-              <BentoScanView
-                scanId={scanId}
-                targetUrl={url}
-                deepScan={deepScan}
-                onComplete={(completedId) => navigate(`/report/${completedId}`)}
-                onError={(msg) => {
-                  setError(msg);
-                  setScanning(false);
-                  setScanId(null);
+          <form onSubmit={handleSubmit} noValidate className="scan-form">
+            <label htmlFor="site" className="visually-hidden">
+              Site address
+            </label>
+            <div className="shell">
+              <input
+                ref={inputRef}
+                id="site"
+                type="url"
+                inputMode="url"
+                autoComplete="url"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                className="shell-input"
+                placeholder="https://your-streaming-site.com"
+                value={url}
+                onChange={(e) => {
+                  setUrl(e.target.value);
+                  if (error) setError('');
                 }}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? 'site-error' : undefined}
               />
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Feature highlights */}
-        {!scanning && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.6, delay: 0.4 }}
-              className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4"
-            >
-              {[
-                { icon: '7', title: 'Clause 7', desc: 'Video & streaming player checks' },
-                { icon: '9', title: 'Clause 9', desc: 'WCAG 2.1 & 2.2 AA web content audit' },
-                { icon: 'EN', title: 'EN 301 549', desc: 'Full standard compliance mapping' },
-              ].map((feature) => (
-                <div
-                  key={feature.title}
-                  className="glass-light rounded-xl p-4 text-center"
+              <button type="submit" className="btn btn-primary">
+                Run the check
+              </button>
+            </div>
+            {error && (
+              <p id="site-error" role="alert" className="field-error">
+                {error}
+              </p>
+            )}
+            <div className="scan-form-options">
+              <label htmlFor="fw">
+                Framework
+                <select
+                  id="fw"
+                  className="select"
+                  value={selected.id}
+                  onChange={(e) => setFrameworkId(e.target.value as FrameworkId)}
+                  aria-describedby="fw-note"
                 >
-                  <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-brand-500/10 text-brand-400 font-bold font-mono text-sm">
-                    {feature.icon}
-                  </div>
-                  <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                    {feature.title}
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-1">{feature.desc}</p>
-                </div>
-              ))}
-            </motion.div>
-            <DomainDashboard onRescan={handleRescan} />
-          </>
-        )}
-      </div>
+                  {frameworks.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label htmlFor="deep">
+                <input
+                  id="deep"
+                  type="checkbox"
+                  className="check"
+                  checked={deepScan}
+                  onChange={(e) => setDeepScan(e.target.checked)}
+                />
+                Deep scan, up to 5 pages
+              </label>
+            </div>
+            <p id="fw-note" className="small">
+              {selected.standard}, web content checked against {selected.wcag}. {selected.description}
+            </p>
+          </form>
+          <p className="small">Free. An automated screening, not a legal certificate.</p>
+        </div>
+
+        <ExampleReport />
+      </section>
+
+      <UsageCounter />
+
+      {admin === 'owner' && <DomainDashboard onRescan={start} />}
+
+      <section id="checks" className="section" aria-labelledby="checks-heading">
+        <div className="section-head">
+          <h2 id="checks-heading" className="h2 h2-home">
+            What it checks, and what it leaves to you
+          </h2>
+          <p>Automated tests find only part of the problems. The report says plainly which part.</p>
+        </div>
+        <div className="card-grid">
+          <div className="card">
+            <p className="label-mono label-caps">19 checks</p>
+            <h3 className="h3">Video and player</h3>
+            <ul className="plain-list">
+              <li>Caption tracks exist and can be switched on</li>
+              <li>Audio description is offered</li>
+              <li>Player buttons work with keyboard and screen reader</li>
+              <li>Captions survive every quality level</li>
+            </ul>
+            <p className="note">
+              9 clauses of EN 301 549 and 10 checks of the tool&apos;s own, in the EU frameworks.
+            </p>
+          </div>
+          <div className="card">
+            <p className="label-mono label-caps">50 checks</p>
+            <h3 className="h3">The web page</h3>
+            <ul className="plain-list">
+              <li>Text has enough contrast</li>
+              <li>Everything can be reached without a mouse</li>
+              <li>Images and buttons have a text description</li>
+              <li>Headings and forms are built so assistive tools can read them</li>
+            </ul>
+            <p className="note">The WCAG 2.1 success criteria at level A and AA. With WCAG 2.2 there are 55.</p>
+          </div>
+          <div className="card limit-panel">
+            <p className="label-mono label-caps">Left to a person</p>
+            <h3 className="h3">What it cannot tell you</h3>
+            <ul className="plain-list">
+              <li>Whether the captions are accurate</li>
+              <li>How mobile and smart TV apps behave</li>
+              <li>Anything that needs a person to judge</li>
+            </ul>
+            <p className="note">Those items are listed in the report as work for a person.</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="section" aria-labelledby="downloads-heading">
+        <div className="section-head">
+          <h2 id="downloads-heading" className="h2 h2-home">
+            What you can download
+          </h2>
+        </div>
+        <div className="card-grid card-grid-4">
+          <div className="card">
+            <span className="label-mono">PDF</span>
+            <span className="h3">Screening report</span>
+            <span className="what">Every check with its result and a suggested fix.</span>
+          </div>
+          <div className="card">
+            <span className="label-mono">ACR</span>
+            <span className="h3">Conformance report</span>
+            <span className="what">The VPAT format that procurement teams ask for.</span>
+          </div>
+          <div className="card">
+            <span className="label-mono">HTML</span>
+            <span className="h3">Accessibility statement</span>
+            <span className="what">A draft to complete and publish on your own site.</span>
+          </div>
+          <div className="card">
+            <span className="label-mono">JSON</span>
+            <span className="h3">Raw results</span>
+            <span className="what">For your own systems and ticket tools.</span>
+          </div>
+        </div>
+      </section>
     </main>
   );
 }

@@ -1,10 +1,20 @@
+import { spawn } from "node:child_process";
 import { chromium, type Browser, type Page, type BrowserContext } from "playwright-core";
 import { existsSync } from "node:fs";
-import { execSync } from "node:child_process";
-import { resolve } from "node:path";
-import { assertUrlAllowed } from "../utils/ssrf.js";
+import { assertUrlAllowed, createRequestGuard } from "../utils/ssrf.js";
+import { startEgressProxy, type EgressProxy } from "../utils/egress-proxy.js";
+import { BROWSER_INIT_SCRIPT } from "./streaming/dom-utils.js";
 
 let browser: Browser | null = null;
+/** Shared by every caller that arrives while a launch is in progress. */
+let launching: Promise<Browser> | null = null;
+let egressProxy: EgressProxy | null = null;
+
+/** Fixed navigation timeout. Never taken from the caller, never 0 (0 would mean "no limit"). */
+export const NAVIGATION_TIMEOUT_MS = 45_000;
+const MAX_SCREENSHOT_WIDTH = 1280;
+const MAX_SCREENSHOT_HEIGHT = 720;
+const MAX_SCREENSHOT_BYTES = 150_000;
 
 const LAUNCH_ARGS = [
   "--no-sandbox",
@@ -15,16 +25,19 @@ const LAUNCH_ARGS = [
   "--no-zygote",
 ];
 
+/** A scan that cannot produce a result, with a message that is safe to show to the user. */
+export class ScanError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ScanError";
+  }
+}
+
 // Find Chromium binary: env var, system install (Alpine/Debian), or Playwright default
 function findChromium(): string | undefined {
-  // Check env var first (can be set via App Config Service)
   const envPath = process.env.CHROMIUM_PATH;
-  if (envPath && existsSync(envPath)) {
-    console.log(`[crawler] Using CHROMIUM_PATH env: ${envPath}`);
-    return envPath;
-  } else if (envPath) {
-    console.warn(`[crawler] CHROMIUM_PATH set to "${envPath}" but file does not exist`);
-  }
+  if (envPath && existsSync(envPath)) return envPath;
+  if (envPath) console.warn(`[crawler] CHROMIUM_PATH set to "${envPath}" but file does not exist`);
 
   const candidates = [
     "/usr/bin/chromium-browser",
@@ -33,100 +46,103 @@ function findChromium(): string | undefined {
     "/usr/lib/chromium-browser/chromium-browser",
     "/usr/bin/google-chrome",
     "/usr/bin/google-chrome-stable",
-    "/usr/bin/google-chrome-unstable",
     "/snap/bin/chromium",
     "/opt/chromium/chrome",
   ];
-  for (const path of candidates) {
-    if (existsSync(path)) {
-      console.log(`[crawler] Found Chromium at: ${path}`);
-      return path;
-    }
-  }
-  // Try `which chromium` as last resort
-  try {
-    const result = execSync(
-      "which chromium 2>/dev/null || which chromium-browser 2>/dev/null || which google-chrome 2>/dev/null",
-      { encoding: "utf8" }
-    ).trim();
-    if (result && existsSync(result)) {
-      console.log(`[crawler] Found Chromium via which: ${result}`);
-      return result;
-    }
-  } catch {
-    // ignore
-  }
-  console.warn("[crawler] No system Chromium found — set CHROMIUM_PATH env var or install chromium via apk/apt");
-  return undefined;
+  return candidates.find((path) => existsSync(path));
 }
 
 /**
- * Attempt to install Chromium at runtime (last resort).
- * Only works if apk/apt is available and user has permissions.
+ * Last-resort browser install, started once at server start-up (never during a
+ * request) and without blocking the event loop. Scans that arrive while it
+ * runs wait for it. Mirrors the install steps of the postinstall script.
  */
-function tryRuntimeInstall(): string | undefined {
-  console.log("[crawler] Attempting runtime Chromium install...");
+let installing: Promise<void> | null = null;
 
-  // Alpine
-  if (existsSync("/etc/alpine-release")) {
-    try {
-      const ver = execSync("cat /etc/alpine-release", { encoding: "utf8" }).trim().split(".").slice(0, 2).join(".");
-      const repo = `https://dl-cdn.alpinelinux.org/alpine/v${ver}/community`;
-      console.log(`[crawler] Alpine ${ver} detected, trying apk add with community repo...`);
-      execSync(
-        `apk add --no-cache --repository=${repo} chromium nss freetype harfbuzz ca-certificates ttf-freefont 2>&1`,
-        { encoding: "utf8", timeout: 120000 }
-      );
-      const path = findChromium();
-      if (path) return path;
-    } catch (err) {
-      console.warn(`[crawler] Runtime apk install failed: ${err instanceof Error ? err.message : err}`);
-    }
-  }
-
-  // Playwright-core install (works on glibc systems like Ubuntu/Debian)
+function defaultChromiumExists(): boolean {
   try {
-    console.log("[crawler] Trying npx playwright-core install chromium...");
-    execSync("npx playwright-core install chromium 2>&1", {
-      encoding: "utf8",
-      timeout: 120000,
-    });
-    console.log("[crawler] playwright-core install completed");
-    return undefined; // Let playwright-core use its default path
-  } catch (err) {
-    console.warn(`[crawler] playwright-core install failed: ${err instanceof Error ? err.message : err}`);
+    return existsSync(chromium.executablePath());
+  } catch {
+    return false;
   }
-
-  return undefined;
 }
 
-async function getBrowser(): Promise<Browser> {
-  if (!browser || !browser.isConnected()) {
-    let executablePath = findChromium();
+function runShell(command: string, timeoutMs: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("sh", ["-c", command], { stdio: "ignore" });
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on("exit", (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve();
+      else reject(new Error(`exit code ${code}`));
+    });
+  });
+}
 
-    // First attempt
-    try {
-      browser = await chromium.launch({
-        ...(executablePath ? { executablePath } : {}),
-        headless: true,
-        args: LAUNCH_ARGS,
-      });
-      console.log(`[crawler] Browser launched successfully${executablePath ? ` (${executablePath})` : ""}`);
-      return browser;
-    } catch (firstErr) {
-      console.warn(`[crawler] First launch attempt failed: ${firstErr instanceof Error ? firstErr.message.slice(0, 120) : firstErr}`);
-    }
+export function ensureChromiumAtStartup(): void {
+  if (installing || findChromium() || defaultChromiumExists()) return;
+  console.warn("[crawler] No Chromium found at start-up, trying to install it in the background");
+  const command = existsSync("/etc/alpine-release")
+    ? 'V=$(cut -d. -f1,2 /etc/alpine-release); apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/v$V/community chromium nss freetype harfbuzz ca-certificates ttf-freefont || apk add --no-cache chromium nss freetype harfbuzz ca-certificates ttf-freefont'
+    : "npx playwright-core install chromium";
+  installing = runShell(command, 240_000)
+    .then(() => console.log("[crawler] Background Chromium install finished"))
+    .catch((err) => console.warn(`[crawler] Background Chromium install failed: ${err instanceof Error ? err.message : err}`))
+    .finally(() => {
+      installing = null;
+    });
+}
 
-    // Try runtime install and retry
-    executablePath = tryRuntimeInstall();
-    browser = await chromium.launch({
+async function launchBrowser(): Promise<Browser> {
+  if (installing) await installing;
+  const executablePath = findChromium();
+
+  // All browser traffic goes through a local proxy that refuses private and
+  // reserved addresses on every hop (see utils/egress-proxy.ts).
+  // EGRESS_PROXY=off turns it off; request-level checks still apply.
+  if (!egressProxy && process.env.EGRESS_PROXY !== "off") {
+    egressProxy = await startEgressProxy();
+  }
+
+  try {
+    const instance = await chromium.launch({
       ...(executablePath ? { executablePath } : {}),
       headless: true,
       args: LAUNCH_ARGS,
+      ...(egressProxy ? { proxy: { server: egressProxy.url } } : {}),
     });
-    console.log(`[crawler] Browser launched after runtime install${executablePath ? ` (${executablePath})` : ""}`);
+    console.log(`[crawler] Browser launched${executablePath ? ` (${executablePath})` : ""}`);
+    instance.on("disconnected", () => {
+      if (browser === instance) browser = null;
+    });
+    return instance;
+  } catch (err) {
+    // No install attempts at request time: installing a browser can take
+    // minutes and would block every other request. Fail with instructions.
+    console.error("[crawler] Chromium launch failed:", err);
+    throw new ScanError(
+      "The scanner's browser could not be started. Chromium is missing or broken on the server: install it with `npx playwright-core install chromium` or set CHROMIUM_PATH."
+    );
   }
-  return browser;
+}
+
+async function getBrowser(): Promise<Browser> {
+  if (browser && browser.isConnected()) return browser;
+  if (!launching) {
+    launching = launchBrowser()
+      .then((instance) => {
+        browser = instance;
+        return instance;
+      })
+      .finally(() => {
+        launching = null;
+      });
+  }
+  return launching;
 }
 
 export interface CrawlResult {
@@ -136,21 +152,25 @@ export interface CrawlResult {
   title: string;
 }
 
-export interface CrawlOptions {
-  waitForSelector?: string;
-  timeout?: number;
+/** Close a context without ever throwing (it may already be gone). */
+export async function closeContext(context: BrowserContext | undefined | null): Promise<void> {
+  if (!context) return;
+  try {
+    await context.close();
+  } catch {
+    // already closed, or the browser went away
+  }
 }
 
 /**
  * Crawl a URL using Playwright headless Chromium.
- * Returns the Page (still open) for further analysis — caller must close the context.
+ * Returns the Page (still open) for further analysis. The caller must close
+ * the context. If anything here fails, the context is closed before throwing.
+ *
+ * `onContext` is told about the context as soon as it exists, so a caller
+ * with a deadline can close it from outside.
  */
-export async function crawlPage(
-  url: string,
-  options: CrawlOptions = {}
-): Promise<CrawlResult> {
-  const timeout = Math.min(options.timeout ?? 45000, 120000);
-
+export async function crawlPage(url: string, onContext?: (context: BrowserContext) => void): Promise<CrawlResult> {
   // Defense in depth: validate the seed URL even if the caller already did.
   await assertUrlAllowed(url);
 
@@ -161,44 +181,98 @@ export async function crawlPage(
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
     viewport: { width: 1920, height: 1080 },
     locale: "en-US",
+    // Service workers would make requests the route handler never sees.
+    serviceWorkers: "block",
+    acceptDownloads: false,
   });
+  onContext?.(context);
 
-  // Block SSRF via redirects/sub-navigations: re-validate every top-level and
-  // frame navigation target; abort anything resolving to a private/reserved host.
-  await context.route("**/*", async (route) => {
-    const req = route.request();
-    if (!req.isNavigationRequest()) {
-      return route.continue();
-    }
+  try {
+    // Inject shadow-DOM-piercing query helpers + the tsx/esbuild __name shim
+    // before any page script runs, so streaming detectors work in shadow DOM
+    // and during `npm run dev`.
+    await context.addInitScript(BROWSER_INIT_SCRIPT);
+
+    // SSRF: check EVERY request the page makes (documents, frames, scripts,
+    // images, fetch/XHR, media, caption files), not only navigations, and
+    // abort anything that targets a private or reserved host.
+    const isAllowed = createRequestGuard();
+    await context.route("**/*", async (route) => {
+      try {
+        if (await isAllowed(route.request().url())) await route.continue();
+        else await route.abort("blockedbyclient");
+      } catch {
+        // the page or context closed while we were deciding
+      }
+    });
+    // WebSockets also pass through the egress proxy. Without it, check them here.
+    if (!egressProxy) await context.routeWebSocket(/.*/, async (ws) => {
+      try {
+        if (await isAllowed(ws.url())) ws.connectToServer();
+        else await ws.close({ code: 1008, reason: "blocked" });
+      } catch {
+        // context closed
+      }
+    });
+
+    const page = await context.newPage();
+    page.setDefaultTimeout(NAVIGATION_TIMEOUT_MS);
+    page.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS);
+
+    // Use "domcontentloaded" instead of "networkidle" because streaming sites
+    // keep connections open for video streams and never reach network idle.
+    let response;
     try {
-      await assertUrlAllowed(req.url());
-      return route.continue();
-    } catch {
-      return route.abort("blockedbyclient");
+      response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: NAVIGATION_TIMEOUT_MS });
+    } catch (err) {
+      throw new ScanError(describeNavigationError(err));
     }
-  });
 
-  const page = await context.newPage();
-  page.setDefaultTimeout(timeout);
+    // An error page is not the site: do not scan it and call it a result.
+    const status = response?.status() ?? 0;
+    if (status >= 400) {
+      throw new ScanError(
+        `The page could not be scanned: the server answered with HTTP ${status}${statusHint(status)}.`
+      );
+    }
 
-  // Use "domcontentloaded" instead of "networkidle" because streaming sites
-  // keep connections open for video streams and never reach network idle.
-  await page.goto(url, {
-    waitUntil: "domcontentloaded",
-    timeout,
-  });
+    // Redirects are followed by the browser. Make sure we did not end up
+    // somewhere we would not have agreed to go.
+    await assertUrlAllowed(page.url());
 
-  // Give JS-heavy players time to initialize
-  await page.waitForTimeout(2000);
+    // Give JS-heavy players time to initialize
+    await page.waitForTimeout(2000);
 
-  // If a specific selector was requested, wait for it
-  if (options.waitForSelector) {
-    await page.waitForSelector(options.waitForSelector, { timeout });
+    const title = await page.title();
+    return { page, context, url, title };
+  } catch (err) {
+    await closeContext(context);
+    throw err;
   }
+}
 
-  const title = await page.title();
+function statusHint(status: number): string {
+  if (status === 401 || status === 403) return " (access denied, the site may block automated visitors or need a login)";
+  if (status === 404 || status === 410) return " (page not found)";
+  if (status === 429) return " (too many requests)";
+  if (status >= 500) return " (server error)";
+  return "";
+}
 
-  return { page, context, url, title };
+function describeNavigationError(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  if (/ERR_BLOCKED_BY_CLIENT|ERR_TUNNEL_CONNECTION_FAILED|ERR_PROXY/i.test(message)) {
+    return "The page could not be loaded: the address, or an address it redirects to, is not allowed or could not be reached.";
+  }
+  if (/ERR_NAME_NOT_RESOLVED/i.test(message)) return "The page could not be loaded: the host name does not exist.";
+  if (/Timeout/i.test(message)) {
+    return `The page did not load within ${NAVIGATION_TIMEOUT_MS / 1000} seconds.`;
+  }
+  if (/ERR_CERT|SSL/i.test(message)) return "The page could not be loaded: the site's security certificate is not valid.";
+  if (/ERR_CONNECTION|ERR_ADDRESS|ERR_EMPTY_RESPONSE|ERR_ABORTED/i.test(message)) {
+    return "The page could not be loaded: the server did not answer.";
+  }
+  return `The page could not be loaded: ${message.split("\n")[0].slice(0, 200)}`;
 }
 
 /**
@@ -242,6 +316,9 @@ export async function extractInternalLinks(
 /**
  * Capture a screenshot of a specific element by CSS selector.
  * Returns a base64 data URI or undefined if the element can't be captured.
+ * The image is clipped to a fixed maximum area and dropped if it is still too
+ * large, because screenshots are kept with the audit in memory and in the
+ * database.
  */
 export async function screenshotElement(
   page: Page,
@@ -250,9 +327,22 @@ export async function screenshotElement(
   try {
     const element = await page.$(selector);
     if (!element) return undefined;
+    await element.scrollIntoViewIfNeeded({ timeout: 2000 });
     const box = await element.boundingBox();
-    if (!box || box.width === 0 || box.height === 0) return undefined;
-    const buffer = await element.screenshot({ type: "jpeg", quality: 70 });
+    if (!box || box.width < 1 || box.height < 1) return undefined;
+    const viewport = page.viewportSize() ?? { width: 1920, height: 1080 };
+    const x = Math.max(0, box.x);
+    const y = Math.max(0, box.y);
+    const width = Math.min(box.width - (x - box.x), MAX_SCREENSHOT_WIDTH, viewport.width - x);
+    const height = Math.min(box.height - (y - box.y), MAX_SCREENSHOT_HEIGHT, viewport.height - y);
+    if (width < 1 || height < 1) return undefined;
+    const buffer = await page.screenshot({
+      type: "jpeg",
+      quality: 60,
+      clip: { x, y, width, height },
+      timeout: 5000,
+    });
+    if (buffer.length > MAX_SCREENSHOT_BYTES) return undefined;
     return `data:image/jpeg;base64,${buffer.toString("base64")}`;
   } catch {
     return undefined;
@@ -263,8 +353,11 @@ export async function screenshotElement(
  * Close the browser instance (for graceful shutdown).
  */
 export async function closeBrowser(): Promise<void> {
-  if (browser) {
-    await browser.close();
-    browser = null;
+  const instance = browser ?? (launching ? await launching.catch(() => null) : null);
+  browser = null;
+  if (instance) await instance.close().catch(() => {});
+  if (egressProxy) {
+    await egressProxy.close().catch(() => {});
+    egressProxy = null;
   }
 }

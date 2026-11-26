@@ -44,6 +44,7 @@ export interface ManifestInfo {
   type: 'hls' | 'dash';
   subtitleTracks: ManifestTrack[];
   audioTracks: ManifestAudioTrack[];
+  /** Manifest body. Present only while the analysis runs; stripped from every stored or returned result. */
   rawContent?: string;
 }
 
@@ -206,6 +207,8 @@ export interface StreamingAnalysisResult {
   playerAccessibility: PlayerAccessibilityResult | null;
   manifests: ManifestInfo[];
   findings: StreamingFinding[];
+  /** Human-readable notes about checks that could not be completed */
+  warnings?: string[];
   drm?: DrmCheckResult;
   liveDetection?: LiveDetectionResult;
   iframeAccessibility?: IframeCheckResult;

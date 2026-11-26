@@ -1,10 +1,19 @@
+import type { FrameworkId } from "../frameworks/types.js";
+
+/** Body of POST /scan and /scan/sync. Nothing else is accepted. */
 export interface AuditRequest {
   url: string;
-  tags?: string[];
-  waitForSelector?: string;
-  timeout?: number;
   deepScan?: boolean;
   maxPages?: number;
+  framework?: FrameworkId;
+}
+
+/** An axe "incomplete" result: the rule ran but could not decide. */
+export interface IncompleteResult {
+  id: string;
+  description: string;
+  wcagCriteria: string[];
+  nodeCount: number;
 }
 
 export type AuditStatus = "pending" | "running" | "completed" | "failed";
@@ -49,6 +58,14 @@ export interface AuditResult {
   deepScan?: boolean;
   pagesScanned?: PageResult[];
   warnings?: string[];
+  /** Framework the scan was run against. Absent on audits stored before v0.10.0 (treated as en301549-v3). */
+  framework?: FrameworkId;
+  /** axe results that need a human decision, merged across pages */
+  incompleteResults?: IncompleteResult[];
+  /** axe rules that were switched off for this scan (e.g. color-contrast on very heavy pages) */
+  skippedRules?: string[];
+  /** "analyzed": video checks ran; "none": no player on the page; "failed": the analysis broke */
+  videoAnalysis?: "analyzed" | "none" | "failed";
 }
 
 export interface EN301549Clause {
@@ -59,20 +76,12 @@ export interface EN301549Clause {
   wcag22Only?: boolean;
 }
 
-export interface ScanReport {
-  audit: AuditResult;
-  en301549Summary: {
-    clause: string;
-    title: string;
-    status: "pass" | "fail" | "needs-review" | "not-applicable";
-    violations: AuditViolation[];
-  }[];
-}
-
 /** Minimal store interface satisfied by both Map and PersistentStore. */
 export interface AuditStore {
   get(id: string): AuditResult | undefined;
   set(id: string, audit: AuditResult): unknown;
   has?(id: string): boolean;
   values(): IterableIterator<AuditResult>;
+  /** Present on stores that can load audits that are no longer in memory */
+  getAsync?(id: string): Promise<AuditResult | undefined>;
 }

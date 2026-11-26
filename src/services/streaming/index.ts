@@ -87,33 +87,28 @@ async function runAnalysis(
     audioDescription.domDescriptionTracks
   );
 
-  // Step 3.6: Run new streaming checks in parallel (wrapped in try/catch)
-  let drm;
-  let liveDetection;
-  let iframeAccessibility;
-  let bitrateCheck;
-  let signLanguage;
+  // Step 3.6: Run the additional streaming checks in parallel. A check that
+  // breaks does not stop the others, but it is recorded so the report can say
+  // which checks did not run instead of silently showing nothing.
+  const warnings: string[] = [];
+  const guarded = async <T>(label: string, run: () => Promise<T> | T): Promise<T | undefined> => {
+    try {
+      return await run();
+    } catch (err) {
+      const reason = err instanceof Error ? err.message.split('\n')[0].slice(0, 160) : String(err);
+      console.warn(`[streaming] ${label} check failed:`, err);
+      warnings.push(`The ${label} check could not be completed (${reason}). Its result is not reliable for this scan.`);
+      return undefined;
+    }
+  };
 
-  try {
-    const [drmResult, liveResult, iframeResult, signLangResult] = await Promise.all([
-      checkDRM(page, manifests, captions).catch(() => undefined),
-      detectLiveOrVOD(page, manifests).catch(() => undefined),
-      checkIframes(page).catch(() => undefined),
-      checkSignLanguage(page, manifests).catch(() => undefined),
-    ]);
-    drm = drmResult;
-    liveDetection = liveResult;
-    iframeAccessibility = iframeResult;
-    signLanguage = signLangResult;
-  } catch {
-    // Silently continue if any check fails
-  }
-
-  try {
-    bitrateCheck = checkBitrate(manifests);
-  } catch {
-    // Silently continue if bitrate check fails
-  }
+  const [drm, liveDetection, iframeAccessibility, signLanguage] = await Promise.all([
+    guarded('DRM', () => checkDRM(page, manifests, captions)),
+    guarded('live stream detection', () => detectLiveOrVOD(page, manifests)),
+    guarded('embedded player frame', () => checkIframes(page)),
+    guarded('sign language', () => checkSignLanguage(page, manifests)),
+  ]);
+  const bitrateCheck = await guarded('quality level', () => checkBitrate(manifests));
 
   // Step 3.7: Look up known SDK issues (pure function, no page access needed)
   const sdkKnownIssues = lookupKnownIssues(players);
@@ -142,8 +137,11 @@ async function runAnalysis(
     captions,
     audioDescription,
     playerAccessibility,
-    manifests,
+    // Fetched manifest bodies are only needed by the checks above. They are
+    // third-party content and are never stored or returned.
+    manifests: manifests.map(({ rawContent: _rawContent, ...rest }) => rest),
     findings,
+    warnings,
     drm,
     liveDetection,
     iframeAccessibility,

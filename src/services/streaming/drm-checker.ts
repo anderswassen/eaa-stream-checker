@@ -21,7 +21,7 @@ export async function checkDRM(
     // Check if navigator.requestMediaKeySystemAccess exists
     if (typeof navigator.requestMediaKeySystemAccess === 'function') {
       // The API is available; check if any video element has mediaKeys set
-      const videos = document.querySelectorAll('video');
+      const videos = window.__eaaDeepAll('video');
       for (const video of videos) {
         if ((video as HTMLVideoElement).mediaKeys) {
           usesEME = true;

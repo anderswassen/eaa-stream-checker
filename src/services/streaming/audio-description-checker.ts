@@ -25,7 +25,7 @@ async function checkDomDescriptionTracks(page: Page): Promise<DomTrackInfo[]> {
       return `${buildSelector(parent)} > ${tag}`;
     };
 
-    document.querySelectorAll('track[kind="descriptions"]').forEach((trackEl) => {
+    window.__eaaDeepAll('track[kind="descriptions"]').forEach((trackEl) => {
       const track = trackEl as HTMLTrackElement;
       const parent = track.closest('video, audio');
       tracks.push({
@@ -60,7 +60,7 @@ async function checkADSelector(page: Page): Promise<boolean> {
     ];
 
     // Check buttons, menu items, and labels
-    const elements = document.querySelectorAll(
+    const elements = window.__eaaDeepAll(
       'button, [role="menuitemradio"], [role="menuitem"], [role="option"], label, span'
     );
 

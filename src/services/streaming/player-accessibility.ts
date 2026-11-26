@@ -36,7 +36,7 @@ async function checkKeyboardNavigation(
       controlsActivatableWithKeyboard: false,
     };
 
-    const container = document.querySelector(selector);
+    const container = window.__eaaDeepFind(selector);
     if (!container) return result;
 
     // Find all interactive elements within the player
@@ -49,7 +49,7 @@ async function checkKeyboardNavigation(
       '[role="slider"]',
       '[role="menuitem"]',
     ];
-    const interactiveElements = container.querySelectorAll(
+    const interactiveElements = window.__eaaQ(container, 
       interactiveSelectors.join(', ')
     );
 
@@ -140,7 +140,7 @@ async function checkAriaLabels(
   const containerSelector = player.containerSelector;
 
   return page.evaluate((selector) => {
-    const container = document.querySelector(selector);
+    const container = window.__eaaDeepFind(selector);
     const labeledButtons: Array<{
       selector: string;
       accessibleName: string | null;
@@ -172,7 +172,7 @@ async function checkAriaLabels(
       container.getAttribute('title') !== null;
 
     // Check buttons
-    const buttons = container.querySelectorAll(
+    const buttons = window.__eaaQ(container, 
       'button, [role="button"], [role="slider"]'
     );
 
@@ -232,7 +232,7 @@ async function checkFocusIndicators(
   const containerSelector = player.containerSelector;
 
   return page.evaluate((selector) => {
-    const container = document.querySelector(selector);
+    const container = window.__eaaDeepFind(selector);
     const controlsWithFocusIndicator: string[] = [];
     const controlsWithoutFocusIndicator: string[] = [];
 
@@ -240,7 +240,7 @@ async function checkFocusIndicators(
       return { controlsWithFocusIndicator, controlsWithoutFocusIndicator };
     }
 
-    const focusable = container.querySelectorAll(
+    const focusable = window.__eaaQ(container, 
       'button, [role="button"], input[type="range"], [tabindex="0"], a[href]'
     );
 
@@ -303,7 +303,7 @@ async function checkCaptionCustomization(
       detectedOptions: [],
     };
 
-    const container = document.querySelector(selector) || document;
+    const container = window.__eaaDeepFind(selector) || document;
 
     // Gather all text content from menus, settings panels, options
     const settingSelectors = [
@@ -319,13 +319,13 @@ async function checkCaptionCustomization(
 
     let allText = '';
     for (const sel of settingSelectors) {
-      container.querySelectorAll(sel).forEach((el) => {
+      window.__eaaQ(container, sel).forEach((el) => {
         allText += ' ' + ((el as HTMLElement).textContent || '');
       });
     }
 
     // Also check inputs/selects
-    const inputs = container.querySelectorAll(
+    const inputs = window.__eaaQ(container, 
       'input[type="color"], input[type="range"], select'
     );
     for (const input of inputs) {
@@ -391,7 +391,7 @@ async function checkControlContrast(
   const containerSelector = player.containerSelector;
 
   return page.evaluate((selector) => {
-    const container = document.querySelector(selector);
+    const container = window.__eaaDeepFind(selector);
     const result: {
       controlsChecked: number;
       controlsBelowMinimum: number;
@@ -462,7 +462,7 @@ async function checkControlContrast(
       return classes ? `${tag}.${classes}` : tag;
     };
 
-    const controls = container.querySelectorAll(
+    const controls = window.__eaaQ(container, 
       'button, [role="button"], [role="slider"], input[type="range"], a[href]'
     );
 
@@ -522,11 +522,11 @@ async function checkTouchTargets(
 
   // First, get all visible control selectors from the browser context
   const controlSelectors: string[] = await page.evaluate((selector) => {
-    const container = document.querySelector(selector);
+    const container = window.__eaaDeepFind(selector);
     if (!container) return [];
 
     const selectors: string[] = [];
-    const controls = container.querySelectorAll(
+    const controls = window.__eaaQ(container, 
       'button, [role="button"], [role="slider"], input[type="range"], a[href]'
     );
 
@@ -580,9 +580,9 @@ async function checkTouchTargets(
 
   // Clean up the temporary data attributes
   await page.evaluate((selector) => {
-    const container = document.querySelector(selector);
+    const container = window.__eaaDeepFind(selector);
     if (!container) return;
-    const controls = container.querySelectorAll('[data-tt-check-0], [data-tt-check-1], [data-tt-check-2], [data-tt-check-3], [data-tt-check-4], [data-tt-check-5], [data-tt-check-6], [data-tt-check-7], [data-tt-check-8], [data-tt-check-9]');
+    const controls = window.__eaaQ(container, '[data-tt-check-0], [data-tt-check-1], [data-tt-check-2], [data-tt-check-3], [data-tt-check-4], [data-tt-check-5], [data-tt-check-6], [data-tt-check-7], [data-tt-check-8], [data-tt-check-9]');
     for (const el of controls) {
       const attrs = Array.from(el.attributes).filter(a => a.name.startsWith('data-tt-check-'));
       for (const attr of attrs) {

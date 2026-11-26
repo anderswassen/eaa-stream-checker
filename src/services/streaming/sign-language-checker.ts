@@ -84,7 +84,7 @@ export async function checkSignLanguage(
           if (hasVideo) {
             results.push({
               type: 'pip_overlay',
-              description: `Found video overlay element matching "${selector}" — may be sign language interpreter`,
+              description: `Found video overlay element matching "${selector}", which may be a sign language interpreter`,
               selector,
             });
           }
@@ -95,11 +95,11 @@ export async function checkSignLanguage(
     }
 
     // 3. Check for multiple video elements (sign language often uses a second video)
-    const videos = document.querySelectorAll('video');
+    const videos = window.__eaaDeepAll('video');
     if (videos.length >= 2) {
       results.push({
         type: 'media_element',
-        description: `Page has ${videos.length} video elements — the additional video(s) may be sign language interpretation`,
+        description: `Page has ${videos.length} video elements. The additional video(s) may be sign language interpretation`,
       });
     }
 
@@ -248,7 +248,7 @@ export async function checkSignLanguage(
 
   if (!hasSignLanguage) {
     recommendations.push(
-      'No sign language provisions detected. EN 301 549 Clause 7.1.6 recommends sign language interpretation for pre-recorded video content where feasible.'
+      'No sign language provisions detected. Sign language interpretation is not a numbered requirement of the standard, but it is good practice for pre-recorded video where feasible.'
     );
     recommendations.push(
       'Consider providing sign language interpretation for key content, especially live events and essential information.'

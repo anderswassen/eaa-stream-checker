@@ -70,12 +70,12 @@ function makeAccessibility(overrides: Partial<PlayerAccessibilityResult> = {}): 
 }
 
 const ALL_CLAUSE_IDS = [
-  '7.1.1', '7.1.2', '7.1.3', '7.1.4', '7.1.5', '7.1.6',
+  '7.1.1', '7.1.2', '7.1.3', '7.1.4', 'ST-1', 'ST-2',
   '7.2.1', '7.2.2', '7.2.3',
   '7.3',
-  '7.4.1', '7.4.2', '7.4.3', '7.4.4',
-  '7.5.1', '7.5.2', '7.5.3',
-  '7.6.1',
+  'PL-1', 'PL-2', 'PL-3', 'PL-4',
+  'ST-3', 'ST-4', 'ST-5',
+  'ST-6',
 ];
 
 // ---- Clause 7.1.x: Captions ----
@@ -102,7 +102,7 @@ describe('Clause 7 mapper', () => {
 
     // Core clauses (7.1.x, 7.2.x, 7.3) should be not_applicable when no player
     const coreClauseIds = ['7.1.1', '7.1.2', '7.1.3', '7.1.4', '7.2.1', '7.2.2', '7.2.3', '7.3',
-      '7.4.1', '7.4.2', '7.4.3', '7.4.4'];
+      'PL-1', 'PL-2', 'PL-3', 'PL-4'];
     for (const f of findings.filter((f) => coreClauseIds.includes(f.clauseId))) {
       assert.equal(f.status, 'not_applicable', `${f.clauseId} should be not_applicable when no player`);
     }
@@ -415,7 +415,7 @@ describe('Clause 7.4 — Player controls', () => {
       true
     );
 
-    const f741 = findings.find((f) => f.clauseId === '7.4.1');
+    const f741 = findings.find((f) => f.clauseId === 'PL-1');
     assert.ok(f741);
     assert.equal(f741.status, 'pass');
   });
@@ -440,7 +440,7 @@ describe('Clause 7.4 — Player controls', () => {
       true
     );
 
-    const f741 = findings.find((f) => f.clauseId === '7.4.1');
+    const f741 = findings.find((f) => f.clauseId === 'PL-1');
     assert.ok(f741);
     assert.equal(f741.status, 'fail');
   });
@@ -459,7 +459,7 @@ describe('Clause 7.4 — Player controls', () => {
       true
     );
 
-    const f742 = findings.find((f) => f.clauseId === '7.4.2');
+    const f742 = findings.find((f) => f.clauseId === 'PL-2');
     assert.ok(f742);
     assert.equal(f742.status, 'pass');
   });
@@ -478,7 +478,7 @@ describe('Clause 7.4 — Player controls', () => {
       true
     );
 
-    const f742 = findings.find((f) => f.clauseId === '7.4.2');
+    const f742 = findings.find((f) => f.clauseId === 'PL-2');
     assert.ok(f742);
     assert.equal(f742.status, 'fail');
   });
@@ -500,7 +500,7 @@ describe('Clause 7.4 — Player controls', () => {
       true
     );
 
-    const f743 = findings.find((f) => f.clauseId === '7.4.3');
+    const f743 = findings.find((f) => f.clauseId === 'PL-3');
     assert.ok(f743);
     assert.equal(f743.status, 'pass');
   });
@@ -524,7 +524,7 @@ describe('Clause 7.4 — Player controls', () => {
       true
     );
 
-    const f743 = findings.find((f) => f.clauseId === '7.4.3');
+    const f743 = findings.find((f) => f.clauseId === 'PL-3');
     assert.ok(f743);
     assert.equal(f743.status, 'fail');
   });
@@ -544,7 +544,7 @@ describe('Clause 7.4 — Player controls', () => {
       true
     );
 
-    const f744 = findings.find((f) => f.clauseId === '7.4.4');
+    const f744 = findings.find((f) => f.clauseId === 'PL-4');
     assert.ok(f744);
     assert.equal(f744.status, 'pass');
   });
@@ -564,7 +564,7 @@ describe('Clause 7.4 — Player controls', () => {
       true
     );
 
-    const f744 = findings.find((f) => f.clauseId === '7.4.4');
+    const f744 = findings.find((f) => f.clauseId === 'PL-4');
     assert.ok(f744);
     assert.equal(f744.status, 'fail');
   });
@@ -592,7 +592,7 @@ describe('Clause 7.1.5 — Live caption delivery', () => {
       liveDetection
     );
 
-    const f715 = findings.find((f) => f.clauseId === '7.1.5');
+    const f715 = findings.find((f) => f.clauseId === 'ST-1');
     assert.ok(f715);
     assert.equal(f715.status, 'not_applicable');
   });
@@ -619,7 +619,7 @@ describe('Clause 7.1.5 — Live caption delivery', () => {
       liveDetection
     );
 
-    const f715 = findings.find((f) => f.clauseId === '7.1.5');
+    const f715 = findings.find((f) => f.clauseId === 'ST-1');
     assert.ok(f715);
     assert.equal(f715.status, 'pass');
   });
@@ -643,7 +643,7 @@ describe('Clause 7.1.5 — Live caption delivery', () => {
       liveDetection
     );
 
-    const f715 = findings.find((f) => f.clauseId === '7.1.5');
+    const f715 = findings.find((f) => f.clauseId === 'ST-1');
     assert.ok(f715);
     assert.equal(f715.status, 'fail');
   });
@@ -670,7 +670,7 @@ describe('Clause 7.5.1 — DRM accessibility', () => {
       drm
     );
 
-    const f751 = findings.find((f) => f.clauseId === '7.5.1');
+    const f751 = findings.find((f) => f.clauseId === 'ST-3');
     assert.ok(f751);
     assert.equal(f751.status, 'pass');
   });
@@ -693,7 +693,7 @@ describe('Clause 7.5.1 — DRM accessibility', () => {
       drm
     );
 
-    const f751 = findings.find((f) => f.clauseId === '7.5.1');
+    const f751 = findings.find((f) => f.clauseId === 'ST-3');
     assert.ok(f751);
     assert.equal(f751.status, 'pass');
     assert.ok(f751.evidence.includes('widevine'));
@@ -717,7 +717,7 @@ describe('Clause 7.5.1 — DRM accessibility', () => {
       drm
     );
 
-    const f751 = findings.find((f) => f.clauseId === '7.5.1');
+    const f751 = findings.find((f) => f.clauseId === 'ST-3');
     assert.ok(f751);
     assert.equal(f751.status, 'fail');
   });
@@ -747,7 +747,7 @@ describe('Clause 7.5.2 — Iframe accessibility', () => {
       iframeCheck
     );
 
-    const f752 = findings.find((f) => f.clauseId === '7.5.2');
+    const f752 = findings.find((f) => f.clauseId === 'ST-4');
     assert.ok(f752);
     assert.equal(f752.status, 'pass');
   });
@@ -775,7 +775,7 @@ describe('Clause 7.5.2 — Iframe accessibility', () => {
       iframeCheck
     );
 
-    const f752 = findings.find((f) => f.clauseId === '7.5.2');
+    const f752 = findings.find((f) => f.clauseId === 'ST-4');
     assert.ok(f752);
     assert.equal(f752.status, 'fail');
   });
@@ -801,7 +801,7 @@ describe('Clause 7.5.2 — Iframe accessibility', () => {
       iframeCheck
     );
 
-    const f752 = findings.find((f) => f.clauseId === '7.5.2');
+    const f752 = findings.find((f) => f.clauseId === 'ST-4');
     assert.ok(f752);
     assert.equal(f752.status, 'pass');
   });
@@ -832,7 +832,7 @@ describe('Clause 7.5.3 — Adaptive bitrate', () => {
       bitrateCheck
     );
 
-    const f753 = findings.find((f) => f.clauseId === '7.5.3');
+    const f753 = findings.find((f) => f.clauseId === 'ST-5');
     assert.ok(f753);
     assert.equal(f753.status, 'not_applicable');
   });
@@ -860,7 +860,7 @@ describe('Clause 7.5.3 — Adaptive bitrate', () => {
       bitrateCheck
     );
 
-    const f753 = findings.find((f) => f.clauseId === '7.5.3');
+    const f753 = findings.find((f) => f.clauseId === 'ST-5');
     assert.ok(f753);
     assert.equal(f753.status, 'pass');
   });
@@ -888,7 +888,7 @@ describe('Clause 7.5.3 — Adaptive bitrate', () => {
       bitrateCheck
     );
 
-    const f753 = findings.find((f) => f.clauseId === '7.5.3');
+    const f753 = findings.find((f) => f.clauseId === 'ST-5');
     assert.ok(f753);
     assert.equal(f753.status, 'fail');
   });
@@ -906,7 +906,7 @@ describe('Clause 7.1.6 — Sign language', () => {
       false
     );
 
-    const f716 = findings.find((f) => f.clauseId === '7.1.6');
+    const f716 = findings.find((f) => f.clauseId === 'ST-2');
     assert.ok(f716);
     assert.equal(f716.status, 'not_applicable');
   });
@@ -932,7 +932,7 @@ describe('Clause 7.1.6 — Sign language', () => {
       signLanguage
     );
 
-    const f716 = findings.find((f) => f.clauseId === '7.1.6');
+    const f716 = findings.find((f) => f.clauseId === 'ST-2');
     assert.ok(f716);
     assert.equal(f716.status, 'pass');
   });
@@ -957,7 +957,7 @@ describe('Clause 7.1.6 — Sign language', () => {
       signLanguage
     );
 
-    const f716 = findings.find((f) => f.clauseId === '7.1.6');
+    const f716 = findings.find((f) => f.clauseId === 'ST-2');
     assert.ok(f716);
     assert.equal(f716.status, 'needs_review');
   });
@@ -980,7 +980,7 @@ describe('Clause 7.1.6 — Sign language', () => {
       signLanguage
     );
 
-    const f716 = findings.find((f) => f.clauseId === '7.1.6');
+    const f716 = findings.find((f) => f.clauseId === 'ST-2');
     assert.ok(f716);
     assert.equal(f716.status, 'needs_review');
   });
@@ -1008,7 +1008,7 @@ describe('Clause 7.6.1 — SDK known issues', () => {
       sdkKnownIssues
     );
 
-    const f761 = findings.find((f) => f.clauseId === '7.6.1');
+    const f761 = findings.find((f) => f.clauseId === 'ST-6');
     assert.ok(f761);
     assert.equal(f761.status, 'pass');
   });
@@ -1041,7 +1041,7 @@ describe('Clause 7.6.1 — SDK known issues', () => {
       sdkKnownIssues
     );
 
-    const f761 = findings.find((f) => f.clauseId === '7.6.1');
+    const f761 = findings.find((f) => f.clauseId === 'ST-6');
     assert.ok(f761);
     assert.equal(f761.status, 'fail');
     assert.ok(f761.evidence.includes('Video.js'));
@@ -1075,7 +1075,7 @@ describe('Clause 7.6.1 — SDK known issues', () => {
       sdkKnownIssues
     );
 
-    const f761 = findings.find((f) => f.clauseId === '7.6.1');
+    const f761 = findings.find((f) => f.clauseId === 'ST-6');
     assert.ok(f761);
     assert.equal(f761.status, 'needs_review');
   });
